@@ -98,6 +98,7 @@ CHECKS = {
     "robots-present": ("crawl", "robots.txt is served", 2, "auto", ()),
     "robots-search-open": ("crawl", "Search engines may crawl the site", 3, "review", ()),
     "robots-syntax": ("crawl", "robots.txt parses cleanly", 1, "auto", ()),
+    "robots-groups": ("crawl", "Named crawler groups keep the * rules", 1, "review", ()),
     "robots-sitemap": ("crawl", "robots.txt names the sitemap (absolute URL)", 1, "input", ("site_url",)),
     "sitemap-present": ("crawl", "XML sitemap is served", 2, "input", ("site_url",)),
     "sitemap-lastmod": ("crawl", "Sitemap lastmod values are real change dates", 1, "auto", ()),
@@ -700,7 +701,7 @@ def parse_html_file(text):
 
 
 def robots_findings(text, where, basis):
-    """robots.txt text -> findings for the five robots/AI checks."""
+    """robots.txt text -> findings for the six robots/AI checks."""
     groups, sitemaps, problems = probe.parse_robots(text)
     out = {"robots-present": Finding("pass", [f"{where} ({len(text.splitlines())} lines)"], [where], basis=basis)}
     blocked = [b for b in ("Googlebot", "Bingbot") if probe.robots_verdict(groups, b)[0] == "blocked"]
@@ -723,6 +724,15 @@ def robots_findings(text, where, basis):
     out["robots-syntax"] = Finding("pass" if not problems else "warn",
                                    [f"line {ln}: {msg}" for ln, msg in problems[:6]] or ["no syntax problems"],
                                    [where], basis=basis)
+    dropped = probe.robots_dropped_rules(groups)
+    if dropped:
+        out["robots-groups"] = Finding(
+            "warn", [f"{t} (group at line {ln}) escapes " + ", ".join(f"Disallow: {v}" for v, _ in d[:4])
+                     for t, ln, d in dropped[:6]], [where],
+            "A crawler with its own group ignores the * group, so these Disallow rules do not apply "
+            "to it. List it in the * group, or repeat the rules in its group.", basis)
+    else:
+        out["robots-groups"] = Finding("pass", ["no named group drops a * Disallow rule"], [where], basis=basis)
     absolute = [u for u, _ in sitemaps if is_url(u)]
     if absolute:
         out["robots-sitemap"] = Finding("pass", [f"Sitemap: {absolute[0]}"], [where], basis=basis)
@@ -993,7 +1003,8 @@ def general_files(p, F, robots_file, sitemap_file, llms, robots_target, sitemap_
         F["robots-present"] = Finding("fail", ["no robots.txt in source"], [robots_target])
         for cid in ("robots-search-open", "ai-crawlers"):
             F[cid] = Finding("pass", ["no robots.txt: crawling is unrestricted by default"])
-        F["robots-syntax"] = Finding("na", ["no robots.txt"])
+        for cid in ("robots-syntax", "robots-groups"):
+            F[cid] = Finding("na", ["no robots.txt"])
         F["robots-sitemap"] = Finding("fail", ["no robots.txt to carry a Sitemap: line"], [robots_target])
     if sitemap_file:
         F["sitemap-present"] = Finding("pass", [", ".join(sitemap_file)], sitemap_file)
@@ -1797,7 +1808,8 @@ def eval_pages(pages, rendered, site_level=True):
         for cid in ("robots-search-open", "ai-crawlers"):
             F[cid] = Finding("pass", ["no robots.txt: crawling is unrestricted by default"], basis=basis)
         F["robots-sitemap"] = Finding("fail", ["no robots.txt to carry a Sitemap: line"], basis=basis)
-        F["robots-syntax"] = Finding("na", ["no robots.txt"], basis=basis)
+        for cid in ("robots-syntax", "robots-groups"):
+            F[cid] = Finding("na", ["no robots.txt"], basis=basis)
     if rendered.sitemap:
         entries, where = rendered.sitemap
         F["sitemap-present"] = Finding("pass", [f"{where}: {len(entries)} URL(s)"], basis=basis)

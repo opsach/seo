@@ -7,6 +7,7 @@ Use this checklist systematically when performing a full site audit. Check each 
 ### Crawlability & Indexation
 - [ ] `robots.txt` exists and is correctly configured
 - [ ] `robots.txt` allows AI crawlers: GPTBot, OAI-SearchBot, ClaudeBot, Claude-SearchBot, PerplexityBot, Googlebot
+- [ ] No bot-specific group drops the `*` rules (a crawler with its own group ignores `*` -- e.g. `User-agent: Googlebot` + `Allow: /` reopens `/wp-admin/` and search to Google)
 - [ ] No critical pages accidentally blocked by robots.txt or meta robots noindex
 - [ ] XML sitemap exists at `/sitemap.xml`
 - [ ] Sitemap includes all important pages with correct `<lastmod>` dates
@@ -119,7 +120,7 @@ Use this checklist systematically when performing a full site audit. Check each 
 - [ ] No "content team" or anonymous bylines
 
 ### AI Crawler Access
-- [ ] robots.txt allows: GPTBot, OAI-SearchBot, ClaudeBot, Claude-SearchBot, PerplexityBot
+- [ ] robots.txt allows: GPTBot, OAI-SearchBot, ClaudeBot, Claude-SearchBot, PerplexityBot -- inside the `*` group, so they keep its Disallow rules
 - [ ] CDN (Cloudflare etc.) is not blocking AI bot requests
 - [ ] Server-side rendering for all important content
 - [ ] TTFB under 200ms

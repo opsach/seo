@@ -79,7 +79,7 @@ def main():
     print("\nstatic-broken")
     res = score(os.path.join(FIX, "static-broken"))
     expect(res, "static-broken", {
-        "robots-search-open": "fail", "ai-crawlers": "fail", "robots-syntax": "warn",
+        "robots-search-open": "fail", "ai-crawlers": "fail", "robots-syntax": "warn", "robots-groups": "warn",
         "schema-valid": "fail", "schema-org": "fail", "title": "fail", "title-unique": "fail",
         "h1": "fail", "img-alt": "fail", "html-lang": "fail", "viewport": "fail",
         "canonical": "fail", "font-display": "warn", "server-rendered": "pass",
@@ -87,6 +87,9 @@ def main():
     ok(res["score"] <= 3.0, "static-broken scores <= 3", str(res["score"]))
     ok(res["checks"]["robots-search-open"]["class"] == "review",
        "blocking search engines is a review item, never an auto fix")
+    ok(any("Googlebot" in e and "/admin/" in e for e in res["checks"]["robots-groups"]["evidence"]),
+       "robots-groups names the crawler and the * rule its own group drops",
+       str(res["checks"]["robots-groups"]["evidence"]))
 
     print("\nnext-app-broken -- source analysis")
     res = score(os.path.join(FIX, "next-app-broken"))
@@ -147,6 +150,48 @@ def main():
        and scan.probe.robots_verdict(groups, "OAI-SearchBot")[0] == "allowed"
        and scan.probe.robots_verdict(groups, "Googlebot")[0] == "blocked",
        "consecutive User-agent lines form one group (the playbook's robots.txt relies on it)")
+
+    # A named group replaces '*' (RFC 9309 2.2.1). WordPress rules + "welcome" groups is the
+    # live-site pattern that let Googlebot and six AI bots into /wp-admin/ and internal search.
+    wp = ("User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\nDisallow: /?s=\n"
+          "Disallow: /*?replytocom=\n\nUser-agent: GPTBot\nAllow: /\n\nUser-agent: Googlebot\nAllow: /\n")
+    groups, _, _ = scan.probe.parse_robots(wp)
+    ok(scan.probe.robots_verdict(groups, "Googlebot", "/wp-admin/")[0] == "allowed"
+       and scan.probe.robots_verdict(groups, "Bingbot", "/wp-admin/")[0] == "blocked",
+       "a bot with its own Allow group escapes the * Disallow rules; other bots keep them")
+    dropped = {t: [v for v, _ in d] for t, _, d in scan.probe.robots_dropped_rules(groups)}
+    ok(dropped == {"GPTBot": ["/wp-admin/", "/?s=", "/*?replytocom="],
+                   "Googlebot": ["/wp-admin/", "/?s=", "/*?replytocom="]},
+       "robots_dropped_rules lists each escaped * rule per named crawler", str(dropped))
+    shared = ("User-agent: *\nUser-agent: GPTBot\nUser-agent: Googlebot\nAllow: /wp-admin/admin-ajax.php\n"
+              "Disallow: /wp-admin/\nDisallow: /*?s=\n")
+    groups, _, _ = scan.probe.parse_robots(shared)
+    ok(not scan.probe.robots_dropped_rules(groups)
+       and scan.probe.robots_verdict(groups, "GPTBot", "/page/2/?s=x")[0] == "blocked"
+       and scan.probe.robots_verdict(groups, "Googlebot", "/wp-admin/admin-ajax.php")[0] == "allowed",
+       "naming bots inside the * group keeps every rule for them (the playbook's pattern)")
+    findings = scan.robots_findings(wp, "robots.txt", "source")
+    ok(findings["robots-groups"].status == "warn" and scan.robots_findings(shared, "robots.txt", "source")
+       ["robots-groups"].status == "pass", "robots-groups warns on the override and passes the shared group")
+    not_dropped = [
+        "User-agent: *\nDisallow: /\n\nUser-agent: OAI-SearchBot\nAllow: /\n",           # allow-list on purpose
+        "User-agent: *\nDisallow: /images/\n\nUser-agent: Googlebot-Image\nAllow: /images/\n",  # restated
+        "User-agent: *\nDisallow: /private/\n\nUser-agent: BadBot\nDisallow: /\n",       # stricter group
+        "User-agent: *\nDisallow: /wp-admin/\n\nUser-agent: Mediapartners-Google\nDisallow:\n",  # ignores * anyway
+    ]
+    ok(all(not scan.probe.robots_dropped_rules(scan.probe.parse_robots(t)[0]) for t in not_dropped),
+       "deliberate exceptions are not reported: allow-lists, restated paths, stricter groups, AdSense")
+    groups, _, _ = scan.probe.parse_robots(
+        "User-agent: *\nUser-agent: GPTBot\nDisallow: /a/\n\nUser-agent: *\nDisallow: /b/\n")
+    ok(scan.probe.robots_verdict(groups, "Bingbot", "/b/")[0] == "blocked"
+       and scan.probe.robots_verdict(groups, "GPTBot", "/b/")[0] == "allowed"
+       and [v for _, _, d in scan.probe.robots_dropped_rules(groups) for v, _ in d] == ["/b/"],
+       "repeated * groups merge; a bot named in one of them escapes the other")
+    groups, _, _ = scan.probe.parse_robots(
+        "User-agent: Googlebot\nDisallow: /\n\nUser-agent: Googlebot-Image\nAllow: /\n")
+    ok(scan.probe.robots_verdict(groups, "Googlebot-Image")[0] == "allowed"
+       and scan.probe.robots_verdict(groups, "Googlebot-News")[0] == "blocked",
+       "the most specific user-agent token wins; Google crawlers fall back to the Googlebot group")
     ok(not scan.good_site_url("https://shop.example") and not scan.good_site_url("http://localhost:3000")
        and scan.good_site_url("https://yourbrand.com"), "reserved and local hosts are never a production URL")
     keys = scan.top_level_keys("{ title: { default: 'A', template: '%s | B' }, description: 'x, y', ...rest }")

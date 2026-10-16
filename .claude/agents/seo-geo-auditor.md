@@ -103,7 +103,8 @@ From the printed `<REFERENCES>` directory:
    covers preflight, canonicalisation, robots, sitemap, llms.txt, and 5 pages in one go.
 6. **Your probe commands:** `robots <origin>` (per-crawler ALLOWED/BLOCKED table for
    GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended and more, with
-   the deciding line number) and `page <url>` (rendering verdict — the single biggest
+   the deciding line number, plus any AI bot whose own group escapes the `*` rules)
+   and `page <url>` (rendering verdict — the single biggest
    GEO blocker — plus the share of sections in the 120-180 word extraction band).
 7. **Codebase mode:** `python3 <SCAN> score <project>` reports `ai-crawlers`,
    `llms-txt` and `server-rendered` (a client-rendered SPA is detected from source
@@ -114,7 +115,9 @@ From the printed `<REFERENCES>` directory:
 1. **AI crawler access** — robots.txt policy for GPTBot, OAI-SearchBot, ClaudeBot,
    PerplexityBot, Google-Extended, plus user-initiated fetchers (ChatGPT-User,
    Claude-User, Perplexity-User). Flag both accidental blocking and unconsidered
-   defaults. Policy is a business decision — state the trade-off, then recommend.
+   defaults, and "welcome" groups (`User-agent: GPTBot` + `Allow: /`) that drop the
+   `*` rules for the bot — name bots in the `*` group instead (`geo-optimization.md`).
+   Policy is a business decision — state the trade-off, then recommend.
 2. **Server-rendered content** — confirm (with the performance department's report if
    available) that content is in raw HTML; AI crawlers largely do not execute JS.
 3. **llms.txt** — exists, complete product summary, query-answer pairs, competitive

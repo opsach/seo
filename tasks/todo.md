@@ -56,6 +56,58 @@
 ## Completed Tasks
 > Append completed tasks below with date. Do not delete.
 
+### [2026-10-16] Best robots.txt for a WordPress client -> fixed the templates behind it (Mode: Light)
+
+**Requested:** "generate the best robots.txt" for a live WordPress site, with its
+current file pasted. The site itself was not reachable: the network policy refused the
+host (preflight exit 3), so the work used only the pasted file and nothing about the
+site was fetched or guessed.
+
+**Defect found in the pasted file (and in the plugin):** WordPress rules in `*`, plus
+`Allow: /` groups for Googlebot, GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot,
+Claude-SearchBot and PerplexityBot. A crawler with its own group ignores `*`, so exactly
+those seven bots could crawl `/wp-admin/`, `/?s=`, `/search/` and `?replytocom=`, while
+Bingbot and other bots without a group could not. `geo-optimization.md`,
+`nextjs-implementation.md` §4 and the fix playbook's robots-present recipe taught that
+pattern, and `seo-probe.py robots` gave it an all-clear.
+
+**Built:**
+- Client deliverable: one shared group with the AI crawlers named inside it, specific
+  rules first, `/*?s=` for paginated search, `LLMs:` turned into a comment. Delivered
+  in-session, not committed (no client leftovers in this repo).
+- `seo-probe.py`: `robots_groups_for` merges every group naming the most specific token
+  (RFC 9309 §2.2.1; the old code took the first match and the first `*` group only).
+  New `robots_dropped_rules`, and `cmd_robots` now prints "Named groups that drop the `*`
+  rules" plus a WARNING verdict. It does not report deliberate exceptions: blanket
+  allow-lists, restated paths, stricter groups, and AdsBot/AdSense, which ignore `*`.
+- `seo-scan.py`: new check `robots-groups` (crawl, weight 1, review); 32 -> 33 checks.
+  Fix-playbook recipe; the static-broken fixture now carries the defect; 8 new tests.
+- References rewritten to the one-group pattern: geo-optimization, fix-playbook
+  (robots-present, ai-crawlers), nextjs-implementation (array `userAgent`, no
+  `allow: '/'`), and a new WordPress baseline in cms-implementation. Also
+  audit-checklist, SKILL.md, README, and the tech and GEO auditor agents.
+
+**What was verified (executed):**
+- Pasted file and deliverable: probe, Protego 0.7.0, Python 3.13.16 and 3.11/3.12
+  robotparser agree on every bot x path cell. Every shipped template was checked the
+  same way: 390 verdicts x 4 parsers, all as expected.
+- Next.js 15.5.4 real builds: the old recipe renders nine `Allow: /` groups, so nine bots
+  reach `/api/`. The new recipe renders one group with stacked `User-Agent:` lines.
+- Negative controls: the old probe misjudges repeated `*` groups and Googlebot-Image vs
+  Googlebot, and the AdSense exclusion is what prevents that false positive.
+- `python3 scripts/verify.py` 128 checks, 0 failed, 0 warnings; test-scan 85 passed.
+
+**Noted for follow-up:**
+- [ ] The probe matches user-agent values as raw strings. A versioned value like
+  `User-agent: Googlebot/2.1` does not match. Google uses only the leading
+  `[A-Za-z_-]` token.
+- [ ] **Measured, not fixed (out of scope):** on a WordPress source tree with no physical
+  robots.txt, `general_files` reads the label "WordPress virtual robots.txt" as a file,
+  because it ends in `.txt`. It gets "" and reports `robots-present` pass "(0 lines)",
+  syntax/groups pass on empty text, and a **false** `robots-sitemap` fail. WordPress's
+  virtual file does carry a `Sitemap:` line. Fix: treat platform labels like the
+  `robots.ts` branch, so rendered or live evidence decides.
+
 ### [2026-09-27] /seo-fix: score, fix and prove it on a client codebase (Mode: Light)
 
 **Requested:** "optimise project, push to 10/10, fix all that I can run easily on the

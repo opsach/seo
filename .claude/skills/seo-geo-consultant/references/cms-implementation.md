@@ -15,11 +15,64 @@ implement* fixes on each platform and the platform-specific traps to check.
   it with their own (`/sitemap_index.xml` for Yoast). Confirm only ONE sitemap
   is live and that it's the one referenced in robots.txt.
 - **robots.txt is virtual** by default. Edit it via the SEO plugin's file editor
-  or place a physical `robots.txt` in the web root (physical overrides virtual).
-  Add the AI crawler allowances from `geo-optimization.md` there.
+  (Yoast: Tools > File editor; Rank Math: General Settings > Edit robots.txt) or
+  place a physical `robots.txt` in the web root (physical overrides virtual).
+  Start from the baseline below.
 - **llms.txt**: upload as a static file to the web root via hosting file manager
   or FTP; plugins also exist. Verify it serves at `/llms.txt` with `text/plain`
   or `text/markdown`.
+
+### WordPress robots.txt Baseline
+
+One group for every crawler, with the AI crawlers named inside it. A bot given its own
+`Allow: /` group ignores every rule here, `/wp-admin/` and search included
+(`geo-optimization.md` explains why).
+
+```
+User-agent: *
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: ClaudeBot
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+Allow: /wp-admin/admin-ajax.php
+Disallow: /wp-admin/
+Disallow: /?s=
+Disallow: /*?s=
+Disallow: /search/
+Disallow: /*?replytocom=
+
+Sitemap: https://yourdomain.com/sitemap_index.xml
+```
+
+- `admin-ajax.php` stays open because themes and plugins call it from public pages.
+  It comes first for parsers that apply the first matching rule.
+- `/*?s=` also catches paginated and per-archive search (`/page/2/?s=`), which
+  `/?s=` alone misses. `/?s=` stays for parsers without `*` support. Drop
+  `/search/` if the site has a real page there.
+- Keep the `?` in query patterns (`/*?replytocom=`, not `/*replytocom=`). Python
+  3.13's parser percent-encodes `=` when no `?` comes before it, so the shorter
+  pattern stops matching.
+- Never block `/wp-content/` or `/wp-includes/`, because crawlers need that CSS and JS
+  to render pages. WooCommerce stores can add `Disallow: /*add-to-cart=`.
+- If search URLs are already indexed (Search Console > Pages, filter `?s=`), let Google
+  recrawl them and see the SEO plugin's `noindex` before blocking. A robots.txt block
+  hides a `noindex` from Google. [Confidence: Standards-based -- Google's noindex
+  documentation]
+- Point `Sitemap:` at the one live sitemap: `/sitemap_index.xml` for Yoast and Rank
+  Math, `/wp-sitemap.xml` for WordPress core.
+
+*Verified 2026-10-16 with seo-probe.py, Protego 0.7.0 and Python 3.13.16
+`urllib.robotparser`: every named bot is blocked from `/wp-admin/`, every search form
+and `?replytocom=`, and can still reach `admin-ajax.php`, `/wp-content/` and
+`/wp-includes/`. Python 3.12's parser (first match, no `*` support) agrees on
+everything except the two wildcard-only rules.*
 
 ### WordPress-Specific Audit Traps
 - **Thin archive pages** -- tag, date, and author archives generate hundreds of

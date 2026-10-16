@@ -579,32 +579,82 @@ def _match_len(pattern, path):
     return -1
 
 
-def robots_verdict(groups, agent, path="/"):
-    """Google-style evaluation: most specific group wins, longest match wins."""
+def robots_groups_for(groups, agent):
+    """The groups a crawler obeys (RFC 9309 2.2.1): every group naming its most specific
+    matching token, merged -- else every '*' group, merged. A crawler that finds a group
+    naming it ignores the '*' groups entirely; nothing is inherited from them."""
     agent_l = agent.lower()
-    chosen, star = None, None
+    best, named = -1, []
     for g in groups:
         for a in g["agents"]:
             al = a.strip().lower()
-            if al == "*":
-                star = g if star is None else star
-            elif al and (agent_l == al or agent_l.startswith(al)):
-                chosen = g if chosen is None else chosen
-    group = chosen or star
-    if group is None:
-        return ("allowed", "no matching group", None)
+            if al and al != "*" and (agent_l == al or agent_l.startswith(al)):
+                if len(al) > best:
+                    best, named = len(al), []
+                if len(al) == best and g not in named:
+                    named.append(g)
+    return named or [g for g in groups if any(a.strip() == "*" for a in g["agents"])]
 
-    best = None  # (length, kind, lineno)
-    for kind, value, lineno in group["rules"]:
+
+def _decide(rules, path):
+    """Longest matching rule wins; on a tie Allow wins. -> (kind, value, lineno) or None."""
+    best = None  # (length, kind, value, lineno)
+    for kind, value, lineno in rules:
         if kind == "disallow" and value == "":
             continue  # "Disallow:" with empty value means allow all
         n = _match_len(value, path)
         if n >= 0 and (best is None or n > best[0] or (n == best[0] and kind == "allow")):
-            best = (n, kind, lineno, value)
+            best = (n, kind, value, lineno)
+    return best[1:] if best else None
+
+
+def robots_verdict(groups, agent, path="/"):
+    """Google-style evaluation: most specific group wins, longest match wins."""
+    chosen = robots_groups_for(groups, agent)
+    if not chosen:
+        return ("allowed", "no matching group", None)
+    best = _decide([r for g in chosen for r in g["rules"]], path)
     if best is None:
-        return ("allowed", f"group at line {group['line']} has no matching rule", group["line"])
-    kind, lineno, value = best[1], best[2], best[3]
+        return ("allowed", f"group at line {chosen[0]['line']} has no matching rule", chosen[0]["line"])
+    kind, value, lineno = best
     return ("allowed" if kind == "allow" else "blocked", f"{kind.title()}: {value}", lineno)
+
+
+# Google's special-case crawlers ignore the '*' group by design (Google's "special-case
+# crawlers" documentation), so a group naming them drops nothing they ever obeyed.
+IGNORES_STAR = {"adsbot-google", "adsbot-google-mobile", "mediapartners-google"}
+
+
+def robots_dropped_rules(groups):
+    """'*' Disallow rules a named crawler escapes because it has a group of its own.
+
+    The classic mistake is `User-agent: GPTBot` + `Allow: /`, written to welcome a bot:
+    the bot then obeys only that group, so /wp-admin/, internal search, /api/ -- every
+    '*' Disallow -- stops applying to it. Returns [(token, group_line, [(value, lineno)])].
+    Not reported: a blanket '*' `Disallow: /` (escaping it is what an allow-list group is
+    for), and a rule the named group restates for the same path (a deliberate exception,
+    e.g. `Allow: /images/` for Googlebot-Image)."""
+    star_rules = [r for g in groups if any(a.strip() == "*" for a in g["agents"]) for r in g["rules"]]
+    out, seen = [], set()
+    for g in groups:
+        for a in g["agents"]:
+            token = a.strip()
+            if not token or token == "*" or token.lower() in seen or token.lower() in IGNORES_STAR:
+                continue
+            seen.add(token.lower())
+            own = [r for og in robots_groups_for(groups, token) for r in og["rules"]]
+            own_paths = {v.rstrip("*") for _, v, _ in own}
+            dropped = []
+            for kind, value, lineno in star_rules:
+                if kind != "disallow" or value.rstrip("*") in ("", "/") or value.rstrip("*") in own_paths:
+                    continue
+                path = value.replace("*", "").rstrip("$") or "/"
+                if (_decide(star_rules, path) or ("allow",))[0] == "disallow" \
+                        and (_decide(own, path) or ("allow",))[0] != "disallow":
+                    dropped.append((value, lineno))
+            if dropped:
+                out.append((token, g["line"], dropped))
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -946,6 +996,18 @@ def cmd_robots(args):
         for ln, msg in problems:
             print(f"- line {ln}: {msg}")
 
+    dropped = robots_dropped_rules(groups)
+    if dropped:
+        print("\n### Named groups that drop the `*` rules\n")
+        print("A crawler that finds a group naming it obeys only that group (RFC 9309 §2.2.1); "
+              "nothing is inherited from `User-agent: *`. These crawlers ignore the `*` rules "
+              "listed:\n")
+        print(md_table(["Crawler", "Its group (line)", "`*` rules it escapes"],
+                       [[t, ln, ", ".join(f"`Disallow: {v}` (line {l})" for v, l in d)]
+                        for t, ln, d in dropped]))
+        print("\nFix: add the crawler as another `User-agent:` line in the `*` group -- consecutive "
+              "`User-agent:` lines share one group -- or repeat those rules inside its own group.")
+
     blocked_ai = [r[0] for r in rows if r[2] == "BLOCKED" and r[1].startswith("ai")]
     blocked_search = [r[0] for r in rows if r[2] == "BLOCKED" and r[1] == "search"]
     print("\n### Verdict\n")
@@ -954,6 +1016,9 @@ def cmd_robots(args):
     if blocked_ai:
         print(f"- AI crawlers blocked at `/`: {', '.join(blocked_ai)} — intentional or not, "
               "this removes the site from those assistants' answers.")
+    if dropped:
+        print(f"- **WARNING** — {len(dropped)} crawler(s) escape the `*` group's Disallow rules: "
+              f"{', '.join(t for t, _, _ in dropped)}. Private and crawl-trap paths are open to them.")
     if not blocked_ai and not blocked_search:
         print("- No crawler in the checked set is blocked at `/`.")
     if args.out:

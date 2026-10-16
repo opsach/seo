@@ -98,7 +98,8 @@ Before auditing, read from the printed `<REFERENCES>` directory:
 5. **Request budget:** ~10-15 requests per site. `seo-probe.py site <origin> -n 5`
    covers preflight, canonicalisation, robots, sitemap, llms.txt, and 5 pages in one go.
 6. **Your probe commands:** `redirects <domain>` (canonicalisation matrix + soft-404),
-   `robots <origin>` (line-numbered rules, syntax errors, sitemap directives),
+   `robots <origin>` (line-numbered rules, syntax errors, sitemap directives, named
+   groups that drop the `*` rules),
    `sitemap <url>` (URL count, lastmod honesty, path groups), then `page <url>` per
    sampled URL for status, canonical, and meta-robots.
 7. **Codebase mode:** `python3 <SCAN> score <project>` (with `--html`/`--serve` when
@@ -109,7 +110,8 @@ Before auditing, read from the printed `<REFERENCES>` directory:
 ## Scope (own it completely, touch nothing else)
 
 1. **Crawlability** — robots.txt correctness (syntax, unintended disallows, sitemap
-   directive), meta robots / `X-Robots-Tag`, noindex leaks into production layouts.
+   directive, a bot-specific group that silently drops the `*` rules for that bot),
+   meta robots / `X-Robots-Tag`, noindex leaks into production layouts.
 2. **Indexation controls** — canonical tags (self-referencing, absolute URLs, no
    conflicting canonicals), pagination handling, parameter/duplicate URL handling,
    faceted or search-result pages that should be noindexed.

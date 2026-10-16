@@ -209,7 +209,7 @@ What happens:
    HTML) and finds the facts already in the code: site URL, brand, language, logo,
    social profiles.
 2. **Baseline** -- builds the site and scores the **real rendered HTML** out of 10
-   across 32 deterministic checks (crawl & index, metadata, on-page, structured data,
+   across 33 deterministic checks (crawl & index, metadata, on-page, structured data,
    social, AI search, performance hygiene). For server-rendered stacks the scanner
    starts the site's own server, crawls it, and stops it.
 3. **One round of questions** -- only for facts it could not find (production URL,
@@ -323,7 +323,7 @@ seo-scan.py imgsize public/hero.png                     # intrinsic size for wid
 seo-scan.py len "Candidate title" "Candidate description"   # fits the 15-65 / 70-165 bands?
 ```
 
-Each of the 32 checks reports pass/warn/fail with evidence and **the file to fix** --
+Each of the 33 checks reports pass/warn/fail with evidence and **the file to fix** --
 rendered pages are mapped back to their source route files for Next.js, Astro,
 SvelteKit, Nuxt and Gatsby. Every failure carries a fix class: `auto` (safe to fix),
 `input` (needs a business fact such as the production URL), or `review` (changes
@@ -358,7 +358,10 @@ That last line is usually the most valuable finding in a URL-only audit.
 `robots` evaluates Googlebot, Bingbot, GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot,
 Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Google-Extended,
 Applebot-Extended, Amazonbot, Bytespider, CCBot, and meta-externalagent, and reports
-the deciding rule's line number for each.
+the deciding rule's line number for each. It also lists every crawler whose own
+`User-agent:` group drops the `*` rules: a bot with its own group ignores `*`, so an
+`Allow: /` group written to "welcome" GPTBot or Googlebot reopens `/wp-admin/`,
+internal search or `/api/` to it.
 
 Why this matters: `WebFetch` converts pages to markdown through a summarising model,
 which discards titles, meta tags, canonicals, JSON-LD, and status codes -- everything

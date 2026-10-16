@@ -42,9 +42,10 @@
 9. **A configurable root is resolved through its override, never hardcoded to its
    default.** `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` once, reused everywhere; searches
    that could legitimately match either location check both.
-10. **A code recipe is verified by rendering it, not by reading it.** Anything a
-    reference tells Claude to ship into a client site is built and its output
-    inspected; the reference records the version and date. Scanner fixtures pin it.
+10. **A recipe is verified by executing it, not by reading it.** Anything a reference
+    tells Claude to ship into a client site, whether code or config like robots.txt, is
+    built or parsed and its output inspected (robots.txt by more than one parser). The
+    reference records the version and date. Scanner fixtures and tests pin it.
 11. **Shared text is generated.** Blocks several files carry verbatim live in
     `scripts/shared/` and are written by `scripts/sync-shared.py` (Rule 1, applied to
     instructions).
@@ -57,6 +58,30 @@
 ## Lesson Log
 
 > Append new entries here after every correction. Never delete entries.
+
+## [2026-10-16] — The plugin's own robots.txt templates reopened private paths to AI bots
+
+**What happened:** A client asked for the best robots.txt for a WordPress site. The file
+they pasted kept the WordPress rules in `User-agent: *` and gave Googlebot and six AI
+crawlers separate `Allow: /` groups. `geo-optimization.md`, `nextjs-implementation.md`
+and the fix playbook all taught that pattern. A crawler with its own group ignores `*`
+(RFC 9309 §2.2.1), so those seven bots could crawl `/wp-admin/` and internal search. A
+real Next.js 15.5.4 build of the reference `robots.ts` likewise let nine AI bots into
+`/api/` and `/admin/`. `seo-probe.py robots` said "No crawler … is blocked at `/`". That
+was true, and it said nothing about the actual defect.
+**Root cause:** The templates were written from the mental model "an extra group adds
+permission" and were only ever read, never run through a robots.txt parser. The probe
+judged a proxy (homepage access) that cannot see path rules.
+**Pattern:** Active Rule 10 again, on a recipe that is plain-text config, not code. And
+a checker that measured a proxy instead of the property that matters, namely whether
+the rules still apply to every bot.
+**Rule:** Rule 10 now covers config. Every robots.txt template is checked with more than
+one parser (probe, Protego, Python's robotparser old and new) before it ships, and the
+`robots-groups` check plus its unit tests pin the group-override behaviour. Doing this
+caught a second bug: `/*replytocom=` fails in Python 3.13's parser, which encodes `=`
+when no `?` precedes it.
+**Risk domain:** verification
+**Mode active:** Light
 
 ## [2026-09-27] — The Next.js reference taught a canonical that deindexes every inner page
 
@@ -287,7 +312,7 @@ and never emit two mutually exclusive remedies into one ordered plan.
 | Domain | Count | Escalated? |
 |---|---|---|
 | Scope | 0 | — |
-| Verification | 11 | Yes — Active Rules 1-12; `scripts/verify.py` enforces 1, 2, 4, 6, 7, 8, 9, 11 and 12, and `scripts/test-scan.py` pins 10 |
+| Verification | 12 | Yes — Active Rules 1-12; `scripts/verify.py` enforces 1, 2, 4, 6, 7, 8, 9, 11 and 12, and `scripts/test-scan.py` pins 10 |
 | Planning | 0 | — |
 | Communication | 0 | — |
 | Escalation | 0 | — |

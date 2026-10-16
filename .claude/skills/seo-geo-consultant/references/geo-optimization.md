@@ -158,52 +158,66 @@ E-E-A-T (Experience, Expertise, Authoritativeness, Trustworthiness) is the strat
 
 ### robots.txt Configuration for AI Crawlers
 
+**Put every crawler in one group.** A crawler that finds a `User-agent:` group naming
+it obeys only that group and ignores `User-agent: *` entirely (RFC 9309 §2.2.1; Google
+documents the same behaviour). [Confidence: Standards-based] So a separate
+`User-agent: GPTBot` + `Allow: /` group does not *add* permission. It *replaces* the
+`*` rules for that bot and reopens every private path to it. That includes
+`/wp-admin/` and internal search on WordPress, and `Googlebot` when it is given the
+same treatment. Name the bots inside the shared group instead:
+
 ```
-# Allow all search engine and AI crawlers
 User-agent: *
-Allow: /
-
-# Specifically allow AI search crawlers
-User-agent: GPTBot
-Allow: /
-
-User-agent: OAI-SearchBot
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: Claude-SearchBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: Google-Extended
-Allow: /
-
+# Search engines (Google Search incl. AI Overviews / AI Mode; Bing feeds Copilot)
 User-agent: Googlebot
-Allow: /
-
-# User-initiated AI fetchers (fetch pages live when a user asks -- these
-# produce citations, so do not block them)
+User-agent: Bingbot
+# AI search indexes and user-initiated fetchers -- these produce citations
+User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
-Allow: /
-
+User-agent: Claude-SearchBot
 User-agent: Claude-User
-Allow: /
-
+User-agent: PerplexityBot
 User-agent: Perplexity-User
-Allow: /
-
-# Block private/admin areas
-User-agent: *
+# Training crawlers and use-for-AI controls -- a licensing choice (see below)
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+# Private/admin areas -- only paths that exist. Most specific rules first.
 Disallow: /api/
 Disallow: /admin/
 Disallow: /dashboard/
 
 Sitemap: https://yourdomain.com/sitemap.xml
+# AI-readable summary: https://yourdomain.com/llms.txt
 ```
+
+- **Naming a bot here changes nothing for it**, because `*` already admits it. It
+  documents the policy. Give a bot a group of its own only when it needs *different*
+  rules, and then repeat the shared rules inside that group.
+- **No blank line inside a group.** Older parsers end a group at a blank line. Comment
+  lines are safe.
+- **Order rules from most to least specific** (e.g. `Allow: /wp-admin/admin-ajax.php`
+  before `Disallow: /wp-admin/`). Google uses the longest match regardless of order,
+  but parsers that apply the first matching rule only agree when the order is
+  specific-first. [Verified 2026-10: Python 3.11.17 and 3.12.3 `urllib.robotparser`
+  apply the first match; 3.13.16 and Protego 0.7.0 use the longest match]
+- `seo-probe.py robots` and the scanner's `robots-groups` check list every named
+  group that drops `*` rules.
+- **User-initiated fetchers may ignore robots.txt.** OpenAI says robots.txt rules "may
+  not apply" to ChatGPT-User, because a user starts the request. Perplexity-User is
+  widely reported to generally ignore robots.txt for the same reason. Anthropic says
+  its bots honour robots.txt, Claude-User included. [Confidence: Standards-based for
+  OpenAI/Anthropic, Widely observed for Perplexity. Source: vendor crawler docs, read
+  via search results October 2026. Limitation: vendors reword these pages often, so
+  re-check before a client deliverable.] A robots.txt block is therefore not a reliable
+  opt-out for these fetchers.
+- **Training crawlers are a licensing choice.** GPTBot, ClaudeBot, CCBot and the
+  Google-Extended / Applebot-Extended controls govern training. Google-Extended also
+  governs grounding in Gemini apps. It does not affect Google Search, AI Overviews or
+  AI Mode, which follow Googlebot. [Confidence: Standards-based. Source: Google crawler
+  documentation, October 2026]
+- `LLMs:` (or any other invented field) is not a robots.txt directive, and crawlers
+  ignore it. Reference llms.txt in a comment, as above.
 
 ### CDN Considerations
 - Verify Cloudflare (or your CDN) is not blocking AI bot requests via bot management rules

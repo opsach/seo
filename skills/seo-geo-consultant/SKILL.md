@@ -159,7 +159,7 @@ it; never work from memory instead.
 |---|---|
 | `preflight <origin>` | Whether fetching works at all, and if not, exactly why (exit 3 = network policy, 4 = site blocks bots, 5 = unreachable) |
 | `page <url>` | Measured SEO fact table: status, TTFB, title/description lengths, canonical, robots, headings, JSON-LD types + parse errors, og/twitter, alt gaps, and a server-vs-client rendering verdict |
-| `robots <origin>` | Per-crawler ALLOWED/BLOCKED table (Googlebot through GPTBot, ClaudeBot, PerplexityBot) with the deciding line number, plus syntax errors |
+| `robots <origin>` | Per-crawler ALLOWED/BLOCKED table (Googlebot through GPTBot, ClaudeBot, PerplexityBot) with the deciding line number, plus syntax errors and named groups that drop the `*` rules |
 | `redirects <domain>` | http/https × www/apex canonicalisation matrix, chain lengths, soft-404 probe |
 | `sitemap <url>` | URL count, `lastmod` honesty, path-group breakdown, recommended page sample |
 | `site <origin> -n N` | All of the above in one ~12-request pass |
@@ -169,7 +169,7 @@ it; never work from memory instead.
 | Command | Returns |
 |---|---|
 | `detect <path>` | Stack, render recipe (how to build and get real HTML), SEO surface map, and facts found in the code with their source lines |
-| `score <path> [--html DIR \| --serve "CMD" --url URL]` | Score /10 from 32 deterministic checks, per category, with a fix plan split into `auto` / `input` / `review` and the file to fix for each |
+| `score <path> [--html DIR \| --serve "CMD" --url URL]` | Score /10 from 33 deterministic checks, per category, with a fix plan split into `auto` / `input` / `review` and the file to fix for each |
 | `score <url>` | The same scorecard for a live site with no codebase |
 | `score … --save` then `--compare` | Before/after diff per check, with regressions flagged |
 | `imgsize <file>…` | Intrinsic image dimensions for width/height fixes |
@@ -202,7 +202,7 @@ into a finding.
 - **Fact density**: Include specific statistics, cite sources, quote experts. Improves AI visibility 30-40% (Princeton GEO study, KDD 2024 — Widely observed)
 - **Named authors**: Every piece of content should have a credentialed, named author -- anonymous content is penalized by AI citation algorithms
 - **Freshness**: Content older than 3 months sees sharp drops in AI citations. Add visible "Last updated" dates and refresh quarterly
-- **AI crawler access**: Ensure robots.txt allows GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot, and Googlebot
+- **AI crawler access**: Ensure robots.txt allows GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot, and Googlebot -- named inside the `*` group, never in `Allow: /` groups of their own (a bot with its own group ignores every `*` rule)
 - **AI-extractable patterns**: Write content in patterns LLMs naturally extract and cite:
   - *Definitional*: "[Product] is a [category] that [primary job] for [target audience]." One sentence, no marketing filler
   - *Feature bullets*: Numbered/bulleted lists that AI reproduces verbatim

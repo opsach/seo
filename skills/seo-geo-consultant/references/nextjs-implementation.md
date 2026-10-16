@@ -289,25 +289,33 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
-        userAgent: '*',
-        allow: '/',
+        // ONE rule for every crawler. A bot with a rule of its own ignores this one
+        // (and its disallow list), so name AI crawlers here -- never as separate
+        // `{ userAgent: 'GPTBot', allow: '/' }` entries.
+        userAgent: [
+          '*',
+          'Googlebot', 'Bingbot',
+          'OAI-SearchBot', 'ChatGPT-User', 'GPTBot',
+          'Claude-SearchBot', 'Claude-User', 'ClaudeBot',
+          'PerplexityBot', 'Perplexity-User',
+          'Google-Extended',
+        ],
         disallow: ['/api/', '/admin/', '/dashboard/', '/private/'],
       },
-      // Explicitly allow AI crawlers (overrides any blanket blocks)
-      { userAgent: 'GPTBot', allow: '/' },
-      { userAgent: 'OAI-SearchBot', allow: '/' },
-      { userAgent: 'ChatGPT-User', allow: '/' },
-      { userAgent: 'ClaudeBot', allow: '/' },
-      { userAgent: 'Claude-SearchBot', allow: '/' },
-      { userAgent: 'Claude-User', allow: '/' },
-      { userAgent: 'PerplexityBot', allow: '/' },
-      { userAgent: 'Perplexity-User', allow: '/' },
-      { userAgent: 'Google-Extended', allow: '/' },
     ],
     sitemap: 'https://yourdomain.com/sitemap.xml',
   }
 }
 ```
+
+An array `userAgent` renders one group with stacked `User-Agent:` lines, so every
+named bot obeys the `disallow` list. Separate `{ userAgent: 'GPTBot', allow: '/' }`
+entries render as separate groups, and each of those bots then ignores the `*`
+rule's `disallow` list: they can crawl `/api/` and `/admin/`. Leave out `allow: '/'`.
+Next.js prints a rule's `Allow:` lines before its `Disallow:` lines, and parsers
+that apply the first matching rule would then let everything through.
+*Verified by rendering: Next.js 15.5.4, 2026-10-16 (`.next/server/app/robots.txt.body`
+checked with seo-probe.py, Protego 0.7.0 and Python's `urllib.robotparser`).*
 
 ---
 

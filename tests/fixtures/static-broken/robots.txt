@@ -1,5 +1,9 @@
 User-agent: *
 Disallow: /
+Disallow: /admin/
+
+User-agent: Googlebot
+Allow: /
 
 User-agent: PerplexityBot
 Disallow: /

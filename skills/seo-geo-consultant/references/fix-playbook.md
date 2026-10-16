@@ -108,9 +108,6 @@ Content (merge with any existing rules -- never drop an existing `Disallow` with
 
 ```
 User-agent: *
-Allow: /
-Disallow: /api/        # only paths that exist and should stay private
-
 # AI search and user-initiated fetchers -- these produce citations
 User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
@@ -118,15 +115,20 @@ User-agent: Claude-SearchBot
 User-agent: Claude-User
 User-agent: PerplexityBot
 User-agent: Perplexity-User
+Disallow: /api/        # only paths that exist and should stay private
 Allow: /
 
 Sitemap: <site_url>/sitemap.xml
 ```
 
-Consecutive `User-agent` lines form one group, so the block above allows all six
-fetchers. Training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot) are a
-licensing decision: leave whatever the site already does, and never add blocks
-for them unasked.
+Consecutive `User-agent` lines form one group, so all six fetchers get exactly the
+`*` rules. Never give a bot a group of its own just to allow it. A crawler that finds
+a group naming it ignores the `*` group, so an `Allow: /` group reopens every private
+path to that bot ([robots-groups](#robots-groups)). No blank line inside the group
+(older parsers end a group there). Put rules most specific first and `Allow: /` last,
+so parsers that apply the first matching rule agree with Google's longest match.
+Training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot) are a licensing
+decision: leave whatever the site already does, and never add blocks for them unasked.
 
 | Stack | Where |
 |---|---|
@@ -137,7 +139,7 @@ for them unasked.
 | WordPress | SEO plugin's robots editor, or a physical `robots.txt` in the web root |
 | Shopify | `templates/robots.txt.liquid` -- extend `{{ robots.default_groups }}`, do not replace it |
 
-**Verify:** rendered `robots-present`, `robots-syntax`, `ai-crawlers` pass.
+**Verify:** rendered `robots-present`, `robots-syntax`, `robots-groups`, `ai-crawlers` pass.
 
 ### robots-search-open <a name="robots-search-open"></a> -- review
 
@@ -153,6 +155,30 @@ environment switch, not the output.
 Unknown directives and rules before any `User-agent` are ignored by crawlers --
 the author's intent silently does nothing. Fix each reported line: typo'd field
 names (`Dissallow`), rules above the first `User-agent`, missing colons.
+
+### robots-groups <a name="robots-groups"></a> -- review
+
+A named crawler has a group of its own, so it ignores the `*` group: the most
+specific matching group applies, and nothing is inherited (RFC 9309 §2.2.1).
+[Confidence: Standards-based] The `*` Disallow rules the scanner lists therefore do
+not apply to that crawler. Almost always the cause is an `Allow: /` group written to
+"welcome" an AI bot or Googlebot. On WordPress it reopens `/wp-admin/` and internal
+search to the crawlers that matter most. **Ask before changing**, because the fix
+changes what that crawler may fetch:
+
+1. The group only allows (`Allow: /`, or no rules): delete it and add the crawler as
+   another `User-agent:` line in the `*` group.
+2. The group exists to give the crawler different rules: keep it, and copy into it
+   the `*` rules it should still obey.
+
+Never fix it by deleting the `*` rules. Not reported: a blanket `*` `Disallow: /`
+(escaping it is the point of an allow-list group); a path the named group restates
+(e.g. `Allow: /images/` for Googlebot-Image), which marks a deliberate exception; and
+AdsBot-Google / Mediapartners-Google, which ignore `*` by design (Google's
+special-case crawlers documentation).
+
+**Verify:** `robots-groups` passes, and `seo-probe.py robots` prints no "Named groups
+that drop the `*` rules" section.
 
 ### robots-sitemap <a name="robots-sitemap"></a> -- input: site_url
 
@@ -470,8 +496,11 @@ No invented claims, no competitor comparisons unless the site itself makes them.
 An AI *search* or *user-initiated* fetcher (OAI-SearchBot, ChatGPT-User,
 Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User) is blocked. That
 removes the site from those assistants' cited answers. It may be deliberate: ask,
-then allow them as in [robots-present](#robots-present). Training crawlers are
-reported but never changed without an explicit instruction.
+then allow them as in [robots-present](#robots-present). Delete the group that blocks
+them and name them in the `*` group. If `*` blocks the whole site on purpose, give
+them a group of their own and repeat the private-path `Disallow` lines in it, since a
+named group inherits nothing. Training crawlers are reported but never changed
+without an explicit instruction.
 
 ### server-rendered <a name="server-rendered"></a> -- review
 
