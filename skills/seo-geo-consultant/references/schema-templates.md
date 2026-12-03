@@ -1,461 +1,398 @@
 # JSON-LD Schema Templates
 
-Copy-paste templates for common page types. All use JSON-LD format with `schema-dts` types. Replace placeholder values with actual data.
+Templates for the page types that matter, as plain JSON-LD so they work on any stack.
+Fill them with the site's real values; delete a property rather than invent its value.
 
-Install type safety: `npm install schema-dts`
+How to emit them:
 
-## Table of Contents
-1. [Organization (Homepage)](#organization)
-2. [WebSite with SearchAction](#website)
-3. [SoftwareApplication (SaaS Product)](#software)
-4. [Product with Pricing](#product)
-5. [Article / BlogPosting](#article)
-6. [FAQPage](#faq)
-7. [BreadcrumbList](#breadcrumb)
-8. [Person (Author)](#person)
-9. [HowTo (Tutorial)](#howto)
-10. [LocalBusiness (Local Clients)](#localbusiness)
-11. [Combining Multiple Schemas](#combining)
+- **Server-side, in the HTML.** A block injected by JavaScript after load is invisible
+  to crawlers that do not render.
+- Next.js: the `JsonLd` component in `nextjs-implementation.md` §5 (it escapes `<`).
+  Astro: `<script type="application/ld+json" set:html={JSON.stringify(data)} />`.
+  Hugo: `{{ $data | jsonify | safeJS }}`. WordPress: the SEO plugin first, a `wp_head`
+  hook only for what it lacks. Shopify: a snippet rendered from `theme.liquid`.
+- Generate from data (`JSON.stringify`, `| jsonify`, `| json`) -- never by
+  concatenating strings.
+- TypeScript projects can type the objects with `schema-dts` (`npm install schema-dts`).
+
+## Contents
+1. [What still earns a Google rich result](#status)
+2. [Rules](#rules)
+3. [Organization + WebSite (homepage)](#organization)
+4. [BreadcrumbList](#breadcrumb)
+5. [Article / BlogPosting and the author](#article)
+6. [SoftwareApplication (SaaS product page)](#software)
+7. [Product: a SaaS plan](#product)
+8. [Product: a physical product (e-commerce)](#product-ecommerce)
+9. [LocalBusiness](#localbusiness)
+10. [FAQPage and HowTo](#faq)
+11. [Which schema on which page](#combining)
 
 ---
 
-## 1. Organization <a name="organization"></a>
+## 1. What still earns a Google rich result <a name="status"></a>
 
-Use on: Homepage, About page, or root layout.
+Markup has two jobs: making a page *eligible for a visual feature*, and stating facts
+unambiguously. Google has been retiring features, so tell the client which job a
+type still does. Status as of **December 2026** [Standards-based -- Google Search
+Central documentation and blog; re-check before promising a feature]:
 
-```tsx
-import type { Organization, WithContext } from 'schema-dts'
+| Type | Google feature today | Use it for |
+|---|---|---|
+| `Organization` | Logo, knowledge panel details, merchant info | Every site |
+| `WebSite` | The **site name** shown in results | Every site |
+| `WebSite` + `SearchAction` | None -- the sitelinks search box was retired on 21 Nov 2024 | Do not add |
+| `BreadcrumbList` | Breadcrumb trail in results | Interior pages |
+| `Article` / `BlogPosting` / `NewsArticle` | Article appearance (headline, image, date) | Editorial pages |
+| `ProfilePage` + `Person` | Author / creator details | Author pages |
+| `Product` (+ `Offer`) | Product snippets, merchant listings | Anything with a price |
+| `Review` / `AggregateRating` | Stars -- **not** for reviews of your own business on your own site (see Rules) | Products, software, recipes, courses |
+| `LocalBusiness` (subtypes) | Local knowledge panel, hours, map | Businesses with premises or a service area |
+| `SoftwareApplication` | Software rich result (needs a price and a rating or review) | App and SaaS pages |
+| `Event`, `JobPosting`, `Recipe`, `VideoObject` | Their own rich results | When the page is one |
+| `FAQPage` | **None.** Limited to government and health sites in 2023; removed entirely on 7 May 2026 | Optional: Google says it still reads the markup to understand the page |
+| `HowTo` | None -- removed in September 2023 | Optional |
+| Book Actions, Course Info, ClaimReview, Estimated Salary, Learning Video, Special Announcement, Vehicle Listing | None -- retired in June 2025 | Do not add |
+| Practice Problems; Dataset (in web search) | None -- retired from January 2026 | Do not add |
 
-const organizationSchema: WithContext<Organization> = {
-  '@context': 'https://schema.org',
-  '@type': 'Organization',
-  name: 'YourBrand',
-  url: 'https://yourdomain.com',
-  logo: 'https://yourdomain.com/logo.png',
-  description: 'One or two sentences describing what your company does.',
-  foundingDate: '2022',
-  sameAs: [
-    'https://twitter.com/yourhandle',
-    'https://linkedin.com/company/yourcompany',
-    'https://github.com/yourcompany',
-  ],
-  contactPoint: {
-    '@type': 'ContactPoint',
-    email: 'support@yourdomain.com',
-    contactType: 'customer support',
-    availableLanguage: ['English'],
-  },
+Retired markup is harmless: it causes no errors and no penalty, so removing it from a
+client site is tidying, not a fix. Never bill "FAQ schema for rich snippets".
+
+---
+
+## 2. Rules <a name="rules"></a>
+
+1. **Markup describes what the page shows.** Every value must be visible on the page
+   or true of it. Markup for content that is not there is a spam-policy violation.
+2. **No invented facts.** Ratings, review counts, prices, addresses, opening hours,
+   author credentials, founding dates: real, or absent.
+3. **No self-serving stars.** Reviews of a business hosted on that business's own
+   site -- `LocalBusiness` or `Organization` with `aggregateRating` -- are not
+   eligible for review stars (Google, Sept 2019). Ratings belong on products,
+   software, recipes and the like, and must match ratings shown on the page.
+4. **One identity, linked by `@id`.** Define the Organization once
+   (`https://yourdomain.com/#organization`) and refer to it from every other block
+   with `{ "@id": "…" }`. Three slightly different Organization blocks describe three
+   organisations.
+5. **Dates are real.** `dateModified` changes when the content changes.
+6. **One type per job.** Two plugins both emitting `Product` or `Organization` is the
+   commonest CMS schema defect: find the duplicate, keep one.
+7. **Validate by parsing, then by eye.** `seo-probe.py page <url> --json` proves each
+   block parses and lists its types; Google's Rich Results Test shows eligibility.
+
+---
+
+## 3. Organization + WebSite (homepage) <a name="organization"></a>
+
+One connected graph on the homepage. The scanner's `schema-org` check requires an
+Organization-type entity and a `WebSite`, each with `name` and `url`.
+
+```json
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://yourdomain.com/#organization",
+      "name": "YourBrand",
+      "url": "https://yourdomain.com/",
+      "logo": "https://yourdomain.com/logo.png",
+      "description": "One sentence, taken from the homepage, saying what the company does.",
+      "sameAs": [
+        "https://www.linkedin.com/company/yourbrand",
+        "https://github.com/yourbrand"
+      ],
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "contactType": "customer support",
+        "email": "support@yourdomain.com"
+      }
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://yourdomain.com/#website",
+      "name": "YourBrand",
+      "alternateName": "YB",
+      "url": "https://yourdomain.com/",
+      "publisher": { "@id": "https://yourdomain.com/#organization" }
+    }
+  ]
 }
 ```
 
+- `sameAs`: only profiles that exist and belong to the business. It is how search
+  engines and AI systems tie the site to the same entity elsewhere.
+- `alternateName`: only if people really use a short form. Omit otherwise.
+- `logo`: a real file, ideally square and at least 112 px. Missing asset -> omit.
+- A local business uses its `LocalBusiness` subtype *as* the Organization entity (§9).
+
 ---
 
-## 2. WebSite with SearchAction <a name="website"></a>
+## 4. BreadcrumbList <a name="breadcrumb"></a>
 
-Use on: Homepage. Enables sitelinks search box in Google.
+On interior pages, mirroring the visible breadcrumb or the URL hierarchy.
 
-```tsx
-import type { WebSite, WithContext } from 'schema-dts'
-
-const websiteSchema: WithContext<WebSite> = {
-  '@context': 'https://schema.org',
-  '@type': 'WebSite',
-  name: 'YourBrand',
-  url: 'https://yourdomain.com',
-  description: 'Brief description of your website.',
-  potentialAction: {
-    '@type': 'SearchAction',
-    target: {
-      '@type': 'EntryPoint',
-      urlTemplate: 'https://yourdomain.com/search?q={search_term_string}',
-    },
-    'query-input': 'required name=search_term_string',
-  } as any,
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://yourdomain.com/" },
+    { "@type": "ListItem", "position": 2, "name": "Blog", "item": "https://yourdomain.com/blog" },
+    { "@type": "ListItem", "position": 3, "name": "How reminders cut no-shows" }
+  ]
 }
 ```
 
+The last item is the current page and needs no `item`.
+
 ---
 
-## 3. SoftwareApplication (SaaS Product) <a name="software"></a>
+## 5. Article / BlogPosting and the author <a name="article"></a>
 
-Use on: Product pages, feature pages for SaaS products.
+The scanner's `schema-article` check requires the type on article-like URLs and warns
+when `headline`, `datePublished` or `author` is missing.
 
-```tsx
-import type { SoftwareApplication, WithContext } from 'schema-dts'
-
-const softwareSchema: WithContext<SoftwareApplication> = {
-  '@context': 'https://schema.org',
-  '@type': 'SoftwareApplication',
-  name: 'YourProduct',
-  url: 'https://yourdomain.com/product',
-  description: 'What your software does in 1-2 sentences.',
-  applicationCategory: 'BusinessApplication',  // or DeveloperApplication, DesignApplication, etc.
-  operatingSystem: 'Web',
-  offers: {
-    '@type': 'AggregateOffer',
-    priceCurrency: 'USD',
-    lowPrice: '0',       // Free tier
-    highPrice: '299',     // Highest tier
-    offerCount: '3',      // Number of plans
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "@id": "https://yourdomain.com/blog/reminders-cut-no-shows#article",
+  "headline": "How automated reminders reduce patient no-shows",
+  "description": "Two reminders and a one-tap reschedule link: the pattern that cuts silent no-shows.",
+  "image": ["https://yourdomain.com/blog/reminders/cover-16x9.jpg"],
+  "datePublished": "2026-05-14",
+  "dateModified": "2026-06-02",
+  "author": {
+    "@type": "Person",
+    "@id": "https://yourdomain.com/team/dana-reyes#person",
+    "name": "Dana Reyes",
+    "url": "https://yourdomain.com/team/dana-reyes"
   },
-  // WARNING: only include aggregateRating if you have REAL reviews that are
-  // visible on the page. Fabricated or off-page rating markup violates
-  // Google's structured data policies and can trigger a manual action.
-  aggregateRating: {
-    '@type': 'AggregateRating',
-    ratingValue: '4.8',   // must match ratings shown on the page
-    ratingCount: '150',
-    bestRating: '5',
-    worstRating: '1',
-  },
-  author: {
-    '@type': 'Organization',
-    name: 'YourBrand',
-    url: 'https://yourdomain.com',
-  },
-  screenshot: 'https://yourdomain.com/product-screenshot.png',
-  featureList: [
-    'Feature one description',
-    'Feature two description',
-    'Feature three description',
-  ],
+  "publisher": { "@id": "https://yourdomain.com/#organization" },
+  "mainEntityOfPage": "https://yourdomain.com/blog/reminders-cut-no-shows"
 }
 ```
 
----
+- `author.url` should be a page about the author on the site. No named author in the
+  data -> use the Organization as `author` and report "named authors" as content work.
+- Build it in the post template from the post's own fields; never per post by hand.
 
-## 4. Product with Pricing <a name="product"></a>
+The author page:
 
-Use on: Pricing pages. Create one Product per plan.
-
-```tsx
-import type { Product, WithContext } from 'schema-dts'
-
-const pricingSchema: WithContext<Product> = {
-  '@context': 'https://schema.org',
-  '@type': 'Product',
-  name: 'YourProduct Pro Plan',
-  description: 'Professional plan with advanced features.',
-  brand: {
-    '@type': 'Brand',
-    name: 'YourBrand',
-  },
-  offers: {
-    '@type': 'Offer',
-    url: 'https://yourdomain.com/pricing',
-    priceCurrency: 'USD',
-    price: '49',
-    priceValidUntil: '2026-12-31',
-    availability: 'https://schema.org/InStock',
-    itemCondition: 'https://schema.org/NewCondition',
-  },
-}
-```
-
----
-
-## 5. Article / BlogPosting <a name="article"></a>
-
-Use on: Blog posts, guides, thought leadership content.
-
-```tsx
-import type { BlogPosting, WithContext } from 'schema-dts'
-
-function createArticleSchema(post: {
-  title: string
-  description: string
-  slug: string
-  author: { name: string; url: string }
-  publishedAt: string
-  updatedAt: string
-  coverImage: string
-  tags: string[]
-}): WithContext<BlogPosting> {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'BlogPosting',
-    headline: post.title,
-    description: post.description,
-    url: `https://yourdomain.com/blog/${post.slug}`,
-    image: post.coverImage,
-    datePublished: post.publishedAt,
-    dateModified: post.updatedAt,
-    author: {
-      '@type': 'Person',
-      name: post.author.name,
-      url: post.author.url,
-    },
-    publisher: {
-      '@type': 'Organization',
-      name: 'YourBrand',
-      logo: {
-        '@type': 'ImageObject',
-        url: 'https://yourdomain.com/logo.png',
-      },
-    },
-    mainEntityOfPage: {
-      '@type': 'WebPage',
-      '@id': `https://yourdomain.com/blog/${post.slug}`,
-    },
-    keywords: post.tags.join(', '),
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "ProfilePage",
+  "mainEntity": {
+    "@type": "Person",
+    "@id": "https://yourdomain.com/team/dana-reyes#person",
+    "name": "Dana Reyes",
+    "jobTitle": "Head of Customer Success",
+    "description": "Dana ran front desks at three clinics before joining YourBrand.",
+    "image": "https://yourdomain.com/team/dana-reyes.jpg",
+    "worksFor": { "@id": "https://yourdomain.com/#organization" },
+    "sameAs": ["https://www.linkedin.com/in/danareyes"]
   }
 }
 ```
 
 ---
 
-## 6. FAQPage <a name="faq"></a>
+## 6. SoftwareApplication (SaaS product page) <a name="software"></a>
 
-Use on: FAQ pages, pricing pages with FAQ sections, any page with Q&A content.
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "YourProduct",
+  "url": "https://yourdomain.com/product",
+  "description": "What the software does, in one sentence from the page.",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "Web",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "publisher": { "@id": "https://yourdomain.com/#organization" }
+}
+```
 
-> **Expectation note:** Google removed FAQ rich results for most sites in 2023
-> (now limited to well-known government/health sites). Implement FAQPage for
-> **GEO/AI extractability and content structure**, not for Google rich snippets.
+- `offers.price` is the entry price as shown on the page (`"0"` for a free tier).
+- Google's software rich result also needs `aggregateRating` or `review`. Add
+  `"aggregateRating": { "@type": "AggregateRating", "ratingValue": "4.6", "ratingCount": "212" }`
+  **only** with real ratings that are displayed on the page; without them, leave it
+  out and accept that there is no star snippet.
 
-```tsx
-import type { FAQPage, WithContext } from 'schema-dts'
+---
 
-function createFAQSchema(
-  faqs: Array<{ question: string; answer: string }>
-): WithContext<FAQPage> {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: faqs.map((faq) => ({
-      '@type': 'Question' as const,
-      name: faq.question,
-      acceptedAnswer: {
-        '@type': 'Answer' as const,
-        text: faq.answer,
-      },
-    })),
+## 7. Product: a SaaS plan <a name="product"></a>
+
+One `Product` per plan on a pricing page, when plans have fixed public prices.
+
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": "YourProduct Pro",
+  "description": "The Pro plan: unlimited projects and priority support.",
+  "brand": { "@type": "Brand", "name": "YourBrand" },
+  "offers": {
+    "@type": "Offer",
+    "url": "https://yourdomain.com/pricing",
+    "price": "49",
+    "priceCurrency": "USD",
+    "availability": "https://schema.org/InStock"
   }
 }
-
-// Usage:
-const faqSchema = createFAQSchema([
-  {
-    question: 'What is YourProduct?',
-    answer: 'YourProduct is a cloud-based platform that helps teams...',
-  },
-  {
-    question: 'How much does it cost?',
-    answer: 'YourProduct offers a free tier for up to 3 users. Pro plans start at $49/month.',
-  },
-  {
-    question: 'Do you offer a free trial?',
-    answer: 'Yes, all paid plans include a 14-day free trial with full access to all features.',
-  },
-])
 ```
+
+"Contact us" pricing has no `price`: do not mark it up as an Offer.
 
 ---
 
-## 7. BreadcrumbList <a name="breadcrumb"></a>
+## 8. Product: a physical product (e-commerce) <a name="product-ecommerce"></a>
 
-Use on: Any interior page to help search engines understand site hierarchy.
+Standard shop themes emit most of this; audit what is there before adding a second
+block. Merchant listings need `name`, `image` and an `Offer` with `price`,
+`priceCurrency` and `availability`; shipping and returns make the listing richer.
 
-```tsx
-import type { BreadcrumbList, WithContext } from 'schema-dts'
-
-function createBreadcrumbSchema(
-  items: Array<{ name: string; url: string }>
-): WithContext<BreadcrumbList> {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: items.map((item, index) => ({
-      '@type': 'ListItem' as const,
-      position: index + 1,
-      name: item.name,
-      item: item.url,
-    })),
-  }
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": "Trail Running Shoe -- Men's",
+  "image": ["https://yourdomain.com/img/trail-shoe-1x1.jpg", "https://yourdomain.com/img/trail-shoe-4x3.jpg"],
+  "description": "A lightweight trail shoe with a rock plate and 4 mm lugs.",
+  "sku": "TRS-M-001",
+  "gtin13": "0123456789012",
+  "brand": { "@type": "Brand", "name": "YourBrand" },
+  "offers": {
+    "@type": "Offer",
+    "url": "https://yourdomain.com/products/trail-running-shoe",
+    "price": "129.00",
+    "priceCurrency": "USD",
+    "availability": "https://schema.org/InStock",
+    "itemCondition": "https://schema.org/NewCondition",
+    "shippingDetails": {
+      "@type": "OfferShippingDetails",
+      "shippingRate": { "@type": "MonetaryAmount", "value": "5.00", "currency": "USD" },
+      "shippingDestination": { "@type": "DefinedRegion", "addressCountry": "US" }
+    },
+    "hasMerchantReturnPolicy": {
+      "@type": "MerchantReturnPolicy",
+      "applicableCountry": "US",
+      "returnPolicyCategory": "https://schema.org/MerchantReturnFiniteReturnWindow",
+      "merchantReturnDays": 30,
+      "returnMethod": "https://schema.org/ReturnByMail",
+      "returnFees": "https://schema.org/FreeReturn"
+    }
+  },
+  "aggregateRating": { "@type": "AggregateRating", "ratingValue": "4.5", "reviewCount": "87" }
 }
-
-// Usage:
-const breadcrumbSchema = createBreadcrumbSchema([
-  { name: 'Home', url: 'https://yourdomain.com' },
-  { name: 'Blog', url: 'https://yourdomain.com/blog' },
-  { name: 'Post Title', url: 'https://yourdomain.com/blog/post-slug' },
-])
 ```
+
+- Price and availability must match the page **and** the Merchant Center feed;
+  mismatches get listings disapproved.
+- `gtin`/`sku`: real identifiers only. `aggregateRating`: only with reviews shown on
+  the page.
+- Variants (size, colour): a `ProductGroup` with `hasVariant`, or one `Product` per
+  variant URL -- follow what the platform already emits.
+- Out of stock: keep the page and set `availability` to `OutOfStock`; do not 404 a
+  product that will return.
 
 ---
 
-## 8. Person (Author) <a name="person"></a>
+## 9. LocalBusiness <a name="localbusiness"></a>
 
-Use on: Author pages, team pages. Strengthens E-E-A-T signals.
+On the homepage or the location page of a business with premises or a service area.
+Use the most specific subtype that fits (`Restaurant`, `Dentist`, `Plumber`,
+`LegalService`, `AutoRepair`, …); fall back to `LocalBusiness`. Full local workflow:
+`local-seo.md`.
 
-```tsx
-import type { Person, WithContext } from 'schema-dts'
-
-const authorSchema: WithContext<Person> = {
-  '@context': 'https://schema.org',
-  '@type': 'Person',
-  name: 'Jane Smith',
-  url: 'https://yourdomain.com/team/jane-smith',
-  image: 'https://yourdomain.com/team/jane-smith.jpg',
-  jobTitle: 'Head of Data Engineering',
-  worksFor: {
-    '@type': 'Organization',
-    name: 'YourBrand',
-    url: 'https://yourdomain.com',
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "Restaurant",
+  "@id": "https://yourdomain.com/#organization",
+  "name": "YourBrand Kitchen",
+  "url": "https://yourdomain.com/",
+  "image": "https://yourdomain.com/img/storefront.jpg",
+  "telephone": "+1-555-555-0100",
+  "priceRange": "$$",
+  "servesCuisine": "Italian",
+  "address": {
+    "@type": "PostalAddress",
+    "streetAddress": "123 Main Street",
+    "addressLocality": "Austin",
+    "addressRegion": "TX",
+    "postalCode": "78701",
+    "addressCountry": "US"
   },
-  sameAs: [
-    'https://linkedin.com/in/janesmith',
-    'https://twitter.com/janesmith',
-    'https://github.com/janesmith',
+  "geo": { "@type": "GeoCoordinates", "latitude": 30.2672, "longitude": -97.7431 },
+  "openingHoursSpecification": [
+    { "@type": "OpeningHoursSpecification", "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "opens": "11:00", "closes": "22:00" },
+    { "@type": "OpeningHoursSpecification", "dayOfWeek": ["Saturday", "Sunday"], "opens": "10:00", "closes": "23:00" }
   ],
-  description: 'Jane is a data engineering leader with 12 years of experience building scalable data platforms.',
+  "menu": "https://yourdomain.com/menu",
+  "sameAs": ["https://www.facebook.com/yourbrandkitchen", "https://www.instagram.com/yourbrandkitchen"]
+}
+```
+
+- **NAP must match exactly** -- name, address, phone here, in the page text, on the
+  Google Business Profile and on every listing.
+- Every value is a fact the client supplies or the page already shows: `input`, never
+  invented. No address on the site (a service-area business) -> use `areaServed`
+  and omit `address` street details.
+- Several locations: one location page each, each with its own block and its own
+  `@id` (`…/locations/austin#business`), all pointing at the parent with
+  `parentOrganization`.
+- No `aggregateRating` here (Rule 3).
+
+---
+
+## 10. FAQPage and HowTo <a name="faq"></a>
+
+Neither produces a Google rich result any more (§1). Both are still valid schema.org,
+and Google has said it continues to read FAQ markup to understand a page.
+
+- A visible, genuinely useful FAQ section is worth having for readers; marking it up
+  is optional and costs little. [Confidence: Experimental for any AI-citation effect.]
+- Do not add FAQ sections *in order to* carry markup, and never mark up questions that
+  are not on the page.
+
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is there a free plan?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. The free plan covers up to three users." }
+    }
+  ]
 }
 ```
 
 ---
 
-## 9. HowTo (Tutorial) <a name="howto"></a>
+## 11. Which schema on which page <a name="combining"></a>
 
-Use on: Tutorial pages, step-by-step guides, getting-started docs.
+| Page | Primary | Also |
+|---|---|---|
+| Homepage | `Organization` + `WebSite` (one graph) | -- |
+| Local business homepage / location page | `LocalBusiness` subtype (as the Organization) + `WebSite` | -- |
+| Product / feature page (SaaS) | `SoftwareApplication` | `BreadcrumbList` |
+| Pricing page | `Product` per plan with `Offer` | `BreadcrumbList` |
+| Product page (shop) | `Product` with `Offer`, shipping, returns | `BreadcrumbList` |
+| Category / collection page | `BreadcrumbList` | `ItemList` of the products, when the platform emits it |
+| Blog post / guide | `BlogPosting` / `Article` with `Person` author | `BreadcrumbList` |
+| Author page | `ProfilePage` + `Person` | `BreadcrumbList` |
+| About page | reference the Organization by `@id` | `BreadcrumbList` |
+| Docs / tutorial | `TechArticle` | `BreadcrumbList` |
+| Video page | `VideoObject` | -- |
+| Event page | `Event` | -- |
 
-> **Expectation note:** Google deprecated HowTo rich results in 2023. HowTo
-> markup no longer produces visual snippets in Google Search -- keep it for
-> AI/GEO parseability and other consumers, but do not promise clients a
-> rich-result appearance from it.
-
-```tsx
-import type { HowTo, WithContext } from 'schema-dts'
-
-const howToSchema: WithContext<HowTo> = {
-  '@context': 'https://schema.org',
-  '@type': 'HowTo',
-  name: 'How to Set Up a Data Pipeline with YourProduct',
-  description: 'Learn how to create your first data pipeline in under 10 minutes.',
-  totalTime: 'PT10M',
-  step: [
-    {
-      '@type': 'HowToStep',
-      name: 'Create an account',
-      text: 'Sign up at yourdomain.com and complete the onboarding wizard.',
-      url: 'https://yourdomain.com/docs/getting-started#step-1',
-    },
-    {
-      '@type': 'HowToStep',
-      name: 'Connect your data source',
-      text: 'Navigate to Settings > Connections and add your database credentials.',
-      url: 'https://yourdomain.com/docs/getting-started#step-2',
-    },
-    {
-      '@type': 'HowToStep',
-      name: 'Define your pipeline',
-      text: 'Use the visual editor to drag and connect transformation nodes.',
-      url: 'https://yourdomain.com/docs/getting-started#step-3',
-    },
-  ],
-}
-```
-
----
-
-## 10. LocalBusiness (Local Clients) <a name="localbusiness"></a>
-
-Use on: Homepage/contact/location pages of local businesses (restaurants, agencies, clinics, shops). This is the highest-impact schema for local SEO and for "best [category] near [city]" AI queries.
-
-```tsx
-import type { Restaurant, WithContext } from 'schema-dts'
-
-// Use the most specific subtype available: Restaurant, Dentist, LegalService,
-// AutoRepair, etc. Fall back to LocalBusiness if nothing fits.
-const localBusinessSchema: WithContext<Restaurant> = {
-  '@context': 'https://schema.org',
-  '@type': 'Restaurant',
-  name: 'Business Name',
-  url: 'https://yourdomain.com',
-  image: 'https://yourdomain.com/storefront.jpg',
-  telephone: '+1-555-555-5555',      // must match the number shown on-page
-  priceRange: '$$',
-  servesCuisine: 'Italian',           // Restaurant-specific
-  address: {
-    '@type': 'PostalAddress',
-    streetAddress: '123 Main Street',
-    addressLocality: 'Austin',
-    addressRegion: 'TX',
-    postalCode: '78701',
-    addressCountry: 'US',
-  },
-  geo: {
-    '@type': 'GeoCoordinates',
-    latitude: 30.2672,
-    longitude: -97.7431,
-  },
-  openingHoursSpecification: [
-    {
-      '@type': 'OpeningHoursSpecification',
-      dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-      opens: '11:00',
-      closes: '22:00',
-    },
-    {
-      '@type': 'OpeningHoursSpecification',
-      dayOfWeek: ['Saturday', 'Sunday'],
-      opens: '10:00',
-      closes: '23:00',
-    },
-  ],
-  sameAs: [
-    'https://www.google.com/maps/place/...',   // Google Business Profile
-    'https://www.yelp.com/biz/...',
-    'https://www.facebook.com/...',
-    'https://www.instagram.com/...',
-  ],
-  menu: 'https://yourdomain.com/menu',          // Restaurant-specific
-  acceptsReservations: 'https://yourdomain.com/reservations',
-}
-```
-
-**NAP rule:** Name, Address, Phone in this markup must exactly match the
-on-page content, the Google Business Profile, and every directory listing.
-Inconsistent NAP is the most common local SEO failure.
-
----
-
-## 11. Combining Multiple Schemas <a name="combining"></a>
-
-Most pages should have 2-3 schemas. Use the JsonLd component for each:
-
-```tsx
-// app/blog/[slug]/page.tsx
-import { JsonLd } from '@/components/JsonLd'
-
-export default async function BlogPost({ params }: Props) {
-  const post = await getPost(params.slug)
-
-  const articleSchema = createArticleSchema(post)
-  const breadcrumbSchema = createBreadcrumbSchema([
-    { name: 'Home', url: 'https://yourdomain.com' },
-    { name: 'Blog', url: 'https://yourdomain.com/blog' },
-    { name: post.title, url: `https://yourdomain.com/blog/${post.slug}` },
-  ])
-
-  return (
-    <>
-      <JsonLd data={articleSchema} />
-      <JsonLd data={breadcrumbSchema} />
-      <article>{/* content */}</article>
-    </>
-  )
-}
-```
-
-### Common Page Type Combinations
-
-| Page | Schema 1 | Schema 2 | Schema 3 |
-|------|----------|----------|----------|
-| Homepage | Organization | WebSite | -- |
-| Local business homepage | LocalBusiness (specific subtype) | WebSite | FAQPage (if FAQ exists) |
-| Product page | SoftwareApplication | BreadcrumbList | FAQPage (if FAQ exists) |
-| Pricing page | Product (per plan) | FAQPage | BreadcrumbList |
-| Blog post | BlogPosting | BreadcrumbList | -- |
-| Docs / Tutorial | HowTo or TechArticle | BreadcrumbList | -- |
-| Author page | Person | BreadcrumbList | -- |
-| FAQ page | FAQPage | BreadcrumbList | -- |
-| Comparison page | Product (multiple) | FAQPage | BreadcrumbList |
+Two or three blocks per page is normal. More is usually a plugin duplicating another.

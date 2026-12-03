@@ -50,13 +50,134 @@
     instructions).
 12. **Every command is run headless once.** `claude -p` with the documented flags;
     permission denials in the result are bugs. The command pre-approves its own tools
-    with narrow `allowed-tools` patterns, proven with a negative control.
+    with narrow `allowed-tools` patterns, proven with a negative control. A long run
+    emits one `result` event per turn: read `permission_denials` in all of them, and
+    check that the file the command promises exists.
+13. **A platform fact carries a source and a date, and expires.** Crawler tokens,
+    rich-result eligibility and vendor guidance are re-checked when older than six
+    months. A practice with no measured effect is advisory (scanner weight 0): it is
+    reported, never scored, never sold.
+14. **Instruct by capability, with a fallback -- never by tool name or shell idiom.**
+    Tool lists differ between sessions (no Glob, Grep or WebFetch in some), and one
+    compound command is refused where its plain parts are allowed. One plain command
+    per Bash call; edits through the edit tools.
+15. **A fix class is a promise about an unattended run.** `auto` means a headless run
+    applies the fix without a decision. If a run declines it as a judgement call, the
+    class was wrong: make it `review`.
+16. **Pre-approvals belong to the command, and reach only foreground work.** A command
+    that delegates launches its agents in the foreground; `allowed-tools` never goes
+    on the skill (it makes loading the skill itself need approval).
 
 ---
 
 ## Lesson Log
 
 > Append new entries here after every correction. Never delete entries.
+
+## [2026-12-03] — The pipeline's departments audited from memory and nobody was told
+
+**What happened:** The first headless `/seo-pipeline` run finished "successfully" with
+no report file. Every department had been launched as a background agent. Background
+agents do not inherit the command's `allowed-tools`: their reads of the plugin's
+reference files were refused, and so was the director's write of
+`seo-audit-report.md`. The final `result` event's `permission_denials` was empty: a
+long run emits one result per turn, and the seven refusals sat in earlier ones.
+**Root cause:** The command said "launch in parallel" and left *how* to the session,
+whose default is to background an agent. The four commands had been verified headless
+one by one, but the only one that delegates was verified last, and its success
+criterion ("0 permission denials" in the last result) read one turn of many.
+**Pattern:** A permission verified for the caller assumed to hold for what the caller
+starts -- the interactive/headless lesson, one level down.
+**Rule:** A command that delegates says "foreground" (`run_in_background: false`, one
+message per stage) and says why. A headless verification sums `permission_denials`
+over every `result` event and checks that the promised file exists.
+**Risk domain:** verification
+**Mode active:** Light
+
+## [2026-12-03] — Putting `allowed-tools` on the skill made the skill itself unloadable
+
+**What happened:** A plain-language request ("what is this site's score?") was refused
+its scanner call headless, because only the commands pre-approve the tools. Adding the
+same `allowed-tools` line to `SKILL.md` looked like the fix. The next run was refused
+one step earlier: a skill that grants permissions needs approval to load at all.
+**Root cause:** A frontmatter key assumed to mean the same thing on a skill as on a
+command. On a user-typed command it is a grant; on a model-invoked skill it turns the
+invocation into a permission request.
+**Pattern:** Reasoning about a platform feature by analogy instead of running it.
+**Rule:** Pre-approvals live on the user-invoked commands. The skill carries none; the
+docs name the two `--allowedTools` patterns a plain-language unattended run needs.
+Any change to frontmatter is followed by one headless run of the affected route.
+**Risk domain:** verification
+**Mode active:** Light
+
+## [2026-12-03] — "Fix it automatically" was a promise two models declined to keep
+
+**What happened:** `links-internal` (dead links, orphan pages) was classed `auto`. In
+headless `/seo-fix` runs the model left it alone and reported it as editorial -- which
+is correct: choosing a new target for a dead link, or where to link an orphan from,
+changes what a visitor sees. The projected "score after automatic fixes" was therefore
+unreachable.
+**Root cause:** Fix classes were assigned by how mechanical the *edit* is, not by
+whether the *decision* is the owner's.
+**Pattern:** A classification nobody tested against the behaviour it predicts.
+**Rule:** A check is `auto` only if an unattended run applies it without a decision
+(Active Rule 15). The class is pinned in `test-scan.py`.
+**Risk domain:** verification
+**Mode active:** Light
+
+## [2026-12-03] — The share-image check passed an image that did not exist
+
+**What happened:** A headless audit reported that `og-image` passed although the file
+behind the tag was missing. The check looked for the tag. Making it resolve the image
+(in the build output, or HTTP 200 with an image type) immediately failed
+`static-fixed` -- the fixture that defines 10.0 had referenced a share image that was
+never there.
+**Root cause:** The check verified a pointer, not the thing pointed at; the "correct"
+fixture was correct only by the check's own blind spot.
+**Pattern:** A test and its reference fixture sharing one assumption, so neither can
+catch the other.
+**Rule:** Where a tag points at a resource the result depends on, the check follows
+the pointer, and "could not verify" is a third state, not a pass. A new check is run
+against the 10.0 fixtures before it is trusted.
+**Risk domain:** verification
+**Mode active:** Light
+
+## [2026-12-03] — Instructions named tools the session did not have, and shell the sandbox refuses
+
+**What happened:** The first headless round had 4 and 8 permission denials per run:
+`for` loops, heredocs, `cd` chains, `find -exec`, the scanner piped through `head`,
+`curl` instead of the probe. The instructions also said "use Glob and Grep", which the
+headless session does not list, so the model called tools that do not exist.
+**Root cause:** Instructions were written for the session they were written in.
+Compound shell is what a model reaches for by default, and each form is refused for a
+different reason even when every part is allowed.
+**Pattern:** Environment assumptions baked into prose, invisible until the environment
+changes.
+**Rule:** Active Rule 14. The shared toolkit block states it once for every agent and
+command ("one plain command per Bash call"); the evidence block names the probe as the
+fetcher and says what `curl` is still for.
+**Risk domain:** verification
+**Mode active:** Light
+
+## [2026-12-03] — The knowledge pack was confidently out of date, and its own robots.txt advice was wrong
+
+**What happened:** Reviewing the references against current sources found: FAQ and
+HowTo rich results and the sitelinks search box still promised although retired;
+`llms.txt` scored as an AI-visibility lever with no engine known to use it; crawler
+lists missing the search/user-fetch/training distinction; and a robots.txt template
+that appended `User-agent: GPTBot` + `Allow: /` after a `*` group. Under RFC 9309 a
+crawler obeys only its most specific group, so that template silently removed every
+`Disallow` of `*` for the named crawlers. The probe's own evaluator had the same
+misreading, so the tool agreed with the template.
+**Root cause:** Platform facts were written once, undated, and never re-read; the
+robots template was convention, never run through an evaluator that follows the RFC.
+**Pattern:** Knowledge treated as timeless, and a tool validating advice with the same
+wrong model that produced it.
+**Rule:** Active Rule 13. Parsers follow the published standard and are pinned by
+fixtures that encode the standard's own examples (`robots-groups`); every platform
+fact in a reference has a source and a date in that reference's source table.
+**Risk domain:** verification
+**Mode active:** Light
 
 ## [2026-09-27] — The Next.js reference taught a canonical that deindexes every inner page
 
@@ -287,7 +408,7 @@ and never emit two mutually exclusive remedies into one ordered plan.
 | Domain | Count | Escalated? |
 |---|---|---|
 | Scope | 0 | — |
-| Verification | 11 | Yes — Active Rules 1-12; `scripts/verify.py` enforces 1, 2, 4, 6, 7, 8, 9, 11 and 12, and `scripts/test-scan.py` pins 10 |
+| Verification | 17 | Yes — Active Rules 1-16; `scripts/verify.py` enforces 1, 2, 4, 6, 7, 8, 9, 11, 12, 13 (advisory weight) and 16 (no skill-level grants), and `scripts/test-scan.py` pins 10 and 15 |
 | Planning | 0 | — |
 | Communication | 0 | — |
 | Escalation | 0 | — |

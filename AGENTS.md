@@ -19,5 +19,8 @@ test suite is `python3 scripts/verify.py`.
 - The product is `skills/seo-geo-consultant/` — SKILL.md orchestrates, `references/` holds the depth
 - Numeric/benchmark claims require confidence tier + source per `skills/seo-geo-consultant/references/evidence-policy.md`
 - Keep README, run-guide, and `.claude-plugin/` manifests consistent with each other
+- Shared blocks (`scripts/shared/`) and the `.claude/` mirror are generated -- never edit the copies
+- A new scanner check needs a registry entry, a playbook recipe, a checklist item and a fixture assertion
+- Code recipes are verified by building them; platform facts carry a source and a date
 - `docs/doctrine/` is a portable ops framework for *application* projects; the Prospect Intel overlay files in there are templates from another project — not rules for this repo
 - Never fail silently

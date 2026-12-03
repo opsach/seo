@@ -57,7 +57,7 @@ import time
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0"
+VERSION = "2.0"
 
 
 def _load_probe():
@@ -81,7 +81,10 @@ probe = _load_probe()
 # class:  auto   -- safe to fix without asking: derived from the site itself
 #         input  -- fixable once a business fact is supplied (never invented)
 #         review -- a behaviour change or business decision: needs approval
-# weight: 3 = can deindex or hide the site, 2 = standard requirement, 1 = hygiene
+# weight: 3 = can deindex or hide the site, 2 = standard requirement, 1 = hygiene,
+#         0 = advisory: reported, never scored. A check is advisory when the practice is
+#             Experimental under evidence-policy.md -- the score only counts what search
+#             engines document or what is widely observed.
 
 CATEGORIES = [
     ("crawl", "Crawl & index"),
@@ -98,34 +101,42 @@ CHECKS = {
     "robots-present": ("crawl", "robots.txt is served", 2, "auto", ()),
     "robots-search-open": ("crawl", "Search engines may crawl the site", 3, "review", ()),
     "robots-syntax": ("crawl", "robots.txt parses cleanly", 1, "auto", ()),
+    "robots-groups": ("crawl", "Named robots.txt groups repeat the rules they replace", 1, "review", ()),
     "robots-sitemap": ("crawl", "robots.txt names the sitemap (absolute URL)", 1, "input", ("site_url",)),
     "sitemap-present": ("crawl", "XML sitemap is served", 2, "input", ("site_url",)),
     "sitemap-lastmod": ("crawl", "Sitemap lastmod values are real change dates", 1, "auto", ()),
-    "not-found": ("crawl", "Unknown URLs return HTTP 404", 1, "auto", ()),
+    "sitemap-urls": ("crawl", "Sitemap lists only live, indexable, canonical URLs", 1, "auto", ()),
+    "not-found": ("crawl", "Unknown URLs return HTTP 404", 2, "auto", ()),
     "noindex-sitewide": ("crawl", "No accidental sitewide noindex", 3, "review", ()),
+    "host-canonical": ("crawl", "http/https and www/apex converge on one origin", 2, "review", ()),
     "base-url": ("meta", "Production base URL is configured", 2, "input", ("site_url",)),
     "title": ("meta", "Every page has a title (15-65 chars)", 3, "auto", ()),
     "title-unique": ("meta", "Page titles are unique", 2, "auto", ()),
     "description": ("meta", "Every page has a meta description (70-165 chars)", 2, "auto", ()),
     "description-unique": ("meta", "Meta descriptions are unique", 1, "auto", ()),
-    "canonical": ("meta", "Every page has a self-referencing absolute canonical", 2, "input", ("site_url",)),
-    "html-lang": ("meta", "<html lang> is set", 2, "auto", ()),
-    "viewport": ("meta", "Mobile viewport meta is set", 1, "auto", ()),
+    "canonical": ("meta", "Every page has one self-referencing absolute canonical", 3, "input", ("site_url",)),
+    "meta-in-head": ("meta", "Title, canonical and robots meta are inside <head>", 2, "auto", ()),
+    "hreflang": ("meta", "hreflang annotations are valid and reciprocal", 2, "auto", ()),
+    "html-lang": ("meta", "<html lang> is set", 1, "auto", ()),
+    "viewport": ("meta", "Mobile viewport meta is set", 2, "auto", ()),
     "favicon": ("meta", "A favicon is declared", 1, "input", ("icon",)),
-    "h1": ("content", "Exactly one H1 per page", 2, "auto", ()),
+    "h1": ("content", "Every page has an H1 (one, by convention)", 2, "auto", ()),
     "img-alt": ("content", "Every image has an alt attribute", 2, "auto", ()),
+    "links-internal": ("content", "Internal links resolve and every page is linked", 2, "review", ()),
     "schema-org": ("schema", "Homepage has Organization + WebSite JSON-LD", 2, "input", ("brand", "site_url")),
     "schema-valid": ("schema", "All JSON-LD parses", 3, "auto", ()),
     "schema-escape": ("schema", "Inline JSON-LD escapes '<' (XSS-safe)", 1, "auto", ()),
-    "schema-article": ("schema", "Article pages carry Article/BlogPosting JSON-LD", 1, "auto", ()),
-    "og-tags": ("social", "Open Graph title/description/type on every page", 2, "auto", ()),
-    "og-image": ("social", "Absolute og:image for link previews", 2, "input", ("og_image",)),
+    "schema-article": ("schema", "Article pages carry dated, attributed Article JSON-LD", 1, "auto", ()),
+    "og-tags": ("social", "Open Graph title/description/type on every page", 1, "auto", ()),
+    "og-image": ("social", "Absolute og:image for link previews", 1, "input", ("og_image",)),
     "twitter-card": ("social", "twitter:card is set", 1, "auto", ()),
-    "llms-txt": ("geo", "/llms.txt is published", 1, "input", ("brand", "site_url")),
     "ai-crawlers": ("geo", "AI search and user fetchers are not blocked", 2, "review", ()),
     "server-rendered": ("geo", "Primary content is in the server HTML", 3, "review", ()),
+    "snippet-eligible": ("geo", "Pages may be quoted in snippets and AI answers", 2, "review", ()),
+    "llms-txt": ("geo", "/llms.txt is published (optional)", 0, "input", ("brand", "site_url")),
     "img-dimensions": ("perf", "Images declare width and height (CLS)", 1, "auto", ()),
     "font-display": ("perf", "Web fonts load with font-display: swap", 1, "auto", ()),
+    "scripts-blocking": ("perf", "No render-blocking scripts in <head>", 1, "review", ()),
     "next-image": ("perf", "Next.js images use next/image", 1, "review", ()),
 }
 
@@ -140,7 +151,11 @@ CLASS_LABEL = {
 # licensing choice, reported but not scored.
 AI_CITATION_BOTS = ["OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User",
                     "PerplexityBot", "Perplexity-User"]
-AI_TRAINING_BOTS = ["GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot"]
+AI_TRAINING_BOTS = ["GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot",
+                    "Amazonbot", "meta-externalagent", "Bytespider"]
+SEARCH_BOTS = ["Googlebot", "Bingbot"]
+# The user agents re-checked at the edge of a live site (probe.UA_PRESETS keys).
+EDGE_UAS = ["browser", "googlebot", "oai-searchbot", "claudebot", "perplexity"]
 
 ORG_TYPES = {
     "Organization", "Corporation", "LocalBusiness", "OnlineStore", "OnlineBusiness",
@@ -203,7 +218,8 @@ class Finding:
     def as_dict(self, cid=None):
         return {"status": self.status, "evidence": self.evidence, "where": self.where,
                 "note": self.note, "basis": self.basis,
-                "class": self.klass or (CHECKS[cid][3] if cid else None)}
+                "class": self.klass or (CHECKS[cid][3] if cid else None),
+                "weight": CHECKS[cid][2] if cid else None}
 
 
 def md_table(headers, rows):
@@ -619,11 +635,14 @@ def discover_facts(p: Project):
         (r"^docusaurus\.config\.", r"""title\s*:\s*['"]([^'"]{2,60})['"]"""),
         (r"(^|/)(site\.webmanifest|manifest\.json)$", r'''"name"\s*:\s*"([^"]{2,60})"'''),
         (r"^(src/)?app/manifest\.(ts|js)$", r"""name\s*:\s*['"]([^'"]{2,60})['"]"""),
+        (r"^(src/)?(lib|config|constants|utils)/[\w-]*(site|config|constants|seo)[\w-]*\.(ts|js|mjs)$",
+         r"""\b(?:BRAND|BRAND_NAME|SITE_NAME|siteName|APP_NAME|appName)\s*[:=]\s*['"]([^'"]{2,60})['"]"""),
     ]
     for file_rx, value_rx in brand_patterns:
         for rel in p.find(file_rx)[:4]:
             m = re.search(value_rx, p.read(rel))
-            if m and m.group(1).strip().lower() not in DEFAULT_TITLES:
+            # `%s | ${BRAND}` is a computed value, not the brand: only literals count as facts
+            if m and "${" not in m.group(1) and m.group(1).strip().lower() not in DEFAULT_TITLES:
                 put("brand", m.group(1).strip(), f"{rel}:{line_of(p.read(rel), m.start())}")
     if home:
         html = p.read(home)
@@ -691,19 +710,14 @@ def discover_facts(p: Project):
 
 
 def parse_html_file(text):
-    parser = probe.PageParser()
-    try:
-        parser.feed(text)
-    except Exception:  # noqa: BLE001 - malformed HTML is itself evidence
-        pass
-    return parser
+    return probe.parse_html(text)
 
 
 def robots_findings(text, where, basis):
-    """robots.txt text -> findings for the five robots/AI checks."""
+    """robots.txt text -> findings for the six robots/AI checks."""
     groups, sitemaps, problems = probe.parse_robots(text)
     out = {"robots-present": Finding("pass", [f"{where} ({len(text.splitlines())} lines)"], [where], basis=basis)}
-    blocked = [b for b in ("Googlebot", "Bingbot") if probe.robots_verdict(groups, b)[0] == "blocked"]
+    blocked = [b for b in SEARCH_BOTS if probe.robots_verdict(groups, b)[0] == "blocked"]
     if blocked:
         why = [f"{b}: {probe.robots_verdict(groups, b)[1]} (line {probe.robots_verdict(groups, b)[2]})"
                for b in blocked]
@@ -714,8 +728,13 @@ def robots_findings(text, where, basis):
         out["robots-search-open"] = Finding("pass", ["Googlebot and Bingbot allowed at /"], [where], basis=basis)
     ai_blocked = [b for b in AI_CITATION_BOTS if probe.robots_verdict(groups, b)[0] == "blocked"]
     train_blocked = [b for b in AI_TRAINING_BOTS if probe.robots_verdict(groups, b)[0] == "blocked"]
-    note = (f"Training crawlers blocked (a licensing choice, not scored): {', '.join(train_blocked)}"
-            if train_blocked else "")
+    notes = []
+    if train_blocked:
+        notes.append(f"Training crawlers blocked (a licensing choice, not scored): {', '.join(train_blocked)}.")
+    signals = [f"{field}: {value}" for field, value, _ in groups.signals]
+    if any(re.search(r"\b(search|ai-input)\s*=\s*no\b", s, re.I) for s in signals):
+        notes.append(f"Content signal asks AI search not to use the content: {'; '.join(signals)}.")
+    note = " ".join(notes)
     if ai_blocked:
         out["ai-crawlers"] = Finding("fail", [f"blocked at /: {', '.join(ai_blocked)}"], [where], note, basis)
     else:
@@ -723,6 +742,17 @@ def robots_findings(text, where, basis):
     out["robots-syntax"] = Finding("pass" if not problems else "warn",
                                    [f"line {ln}: {msg}" for ln, msg in problems[:6]] or ["no syntax problems"],
                                    [where], basis=basis)
+    # A crawler with its own group obeys only that group: the `*` rules are not inherited.
+    shadows = probe.shadowed_rules(groups, SEARCH_BOTS + AI_CITATION_BOTS + AI_TRAINING_BOTS)
+    if shadows:
+        search = {b.lower() for b in SEARCH_BOTS}
+        out["robots-groups"] = Finding(
+            "fail" if any(agent.lower() in search for agent, _ in shadows) else "warn",
+            [f"{agent} has its own group and may fetch {', '.join(paths[:4])}"
+             f"{' …' if len(paths) > 4 else ''} -- which `*` disallows" for agent, paths in shadows[:6]],
+            [where], "A named group replaces the `*` group for that crawler; it does not add to it.", basis)
+    else:
+        out["robots-groups"] = Finding("pass", ["no named group drops a rule the `*` group sets"], [where], basis=basis)
     absolute = [u for u, _ in sitemaps if is_url(u)]
     if absolute:
         out["robots-sitemap"] = Finding("pass", [f"Sitemap: {absolute[0]}"], [where], basis=basis)
@@ -791,8 +821,14 @@ def next_app_analysis(p: Project, F):
             return "dynamic", {}, line_of(text, m.start())
         m = re.search(r"export\s+(?:async\s+)?function\s+generateMetadata|export\s+const\s+generateMetadata\s*=", text)
         if m:
-            body_start = text.find("{", m.end())
-            body = js_object_at(text, body_start) or ""
+            # The first "{" after the name is usually the destructured parameter
+            # (`generateMetadata({ params }: Props)`), not the body: skip the parameter list.
+            body = ""
+            paren = text.find("(", m.end())
+            params = js_object_at(text, paren) if paren != -1 else None
+            if params is not None:
+                body_start = text.find("{", paren + len(params))
+                body = (js_object_at(text, body_start) or "") if body_start != -1 else ""
             keys = {k: "?" for k in ("title", "description", "alternates", "openGraph", "twitter", "robots")
                     if re.search(rf"\b{k}\s*:", body)}
             if re.search(r"\.\.\.\s*\w", body):
@@ -880,6 +916,51 @@ def next_app_analysis(p: Project, F):
     not_found = conv("not-found")
     F["not-found"] = Finding("pass", [", ".join(not_found) or "Next.js serves its built-in 404 with status 404"],
                              not_found or [f"{app}/not-found.tsx"])
+    # A loading.tsx starts the response -- HTTP 200 -- before the page can call notFound(),
+    # so missing items answer 200 plus an injected noindex (verified on Next.js 16.4).
+    soft = []
+    for page in p.find(rf"^{re.escape(app)}/(.*/)?\[[^/]+\]/page\.{ext}$"):
+        if "notFound(" not in p.read(page):
+            continue
+        seg = os.path.dirname(page)
+        while seg and seg.startswith(app):
+            loading = p.find(rf"^{re.escape(seg)}/loading\.{ext}$")
+            if loading:
+                soft.append((page, loading[0]))
+                break
+            seg = os.path.dirname(seg)
+    if soft:
+        F["not-found"] = Finding("warn", [f"{page}: notFound() runs behind {loading}, so a missing item "
+                                          f"answers HTTP 200 with a noindex tag" for page, loading in soft[:6]],
+                                 [x for pair in soft[:6] for x in pair],
+                                 "Check the item exists before any Suspense boundary: drop the segment's "
+                                 "loading file and wrap the slow part in <Suspense> inside the page.")
+    # Next.js >= 15.2 streams generateMetadata output into <body> on dynamically rendered
+    # routes for every user agent outside its HTML-limited list -- which names Bingbot and
+    # the social scrapers but no AI crawler (verified on Next.js 16.4).
+    next_cfg_files = p.find(r"^next\.config\.(js|mjs|ts|cjs)$")
+    next_cfg = "".join(p.read(f) for f in next_cfg_files)
+    ver = re.search(r"(\d+)\.(\d+)", str(p.deps.get("next", "")))
+    ver = (int(ver.group(1)), int(ver.group(2))) if ver else None
+    streamed = []
+    if ver is None or ver >= (15, 2):
+        for f in p.find(rf"^{re.escape(app)}/(.*/)?(page|layout)\.{ext}$"):
+            text = p.read(f)
+            if "generateMetadata" not in text:
+                continue
+            prebuilt = re.search(r"export\s+(?:async\s+)?(?:function|const)\s+generateStaticParams\b", text)
+            if ("[" in f and not prebuilt) or \
+                    re.search(r"force-dynamic|\bsearchParams\b|\bcookies\(\)|\bheaders\(\)", text):
+                streamed.append(f)
+    if "htmlLimitedBots" in next_cfg:
+        F["meta-in-head"] = Finding("pass", [f"{next_cfg_files[0]}: htmlLimitedBots is set"], next_cfg_files[:1])
+    elif streamed:
+        F["meta-in-head"] = Finding("warn", [f"{f}: generateMetadata on a dynamically rendered route" for f in streamed[:6]],
+                                    (next_cfg_files[:1] or ["next.config.ts"]) + streamed[:6],
+                                    "Next.js streams this metadata into <body> for crawlers that do not run "
+                                    "JavaScript; set htmlLimitedBots in next.config or render the route statically.")
+    else:
+        F["meta-in-head"] = Finding("pass", ["metadata is static or resolved at build time"], [])
     robots_file = conv("robots", "ts|js") or ([p.pub("robots.txt")] if p.pub("robots.txt") else [])
     sitemap_file = conv("sitemap", "ts|js|xml") or p.find(rf"^{re.escape(app)}/sitemap\.xml/route\.") or \
         ([p.pub("sitemap.xml")] if p.pub("sitemap.xml") else [])
@@ -987,13 +1068,19 @@ def general_files(p, F, robots_file, sitemap_file, llms, robots_target, sitemap_
     elif robots_file:
         F["robots-present"] = Finding("pass", [f"{robots_file[0]} generates /robots.txt"], robots_file)
         text = p.read(robots_file[0])
-        if re.search(r"sitemap\s*:\s*['\"`]https?://", text):
-            F["robots-sitemap"] = Finding("pass", [f"{robots_file[0]}: sitemap URL set"], robots_file)
+        m = re.search(r"\bsitemap\s*:\s*([^\n,}]+)", text)
+        value = m.group(1).strip() if m else ""
+        if m and literal(value) is not None and not is_url(literal(value)):
+            F["robots-sitemap"] = Finding("fail", [f"{robots_file[0]}: sitemap is the relative value {value}"],
+                                          robots_file, "The Sitemap directive must be an absolute URL.")
+        elif m:
+            F["robots-sitemap"] = Finding("pass", [f"{robots_file[0]}: sitemap: {trunc(value, 50)}"], robots_file)
     else:
         F["robots-present"] = Finding("fail", ["no robots.txt in source"], [robots_target])
         for cid in ("robots-search-open", "ai-crawlers"):
             F[cid] = Finding("pass", ["no robots.txt: crawling is unrestricted by default"])
-        F["robots-syntax"] = Finding("na", ["no robots.txt"])
+        for cid in ("robots-syntax", "robots-groups"):
+            F[cid] = Finding("na", ["no robots.txt"])
         F["robots-sitemap"] = Finding("fail", ["no robots.txt to carry a Sitemap: line"], [robots_target])
     if sitemap_file:
         F["sitemap-present"] = Finding("pass", [", ".join(sitemap_file)], sitemap_file)
@@ -1056,7 +1143,8 @@ def html_head_analysis(p: Project, F, rel, basis_note):
     pg = PageData("/", rel, 200, parser, {}, rel)
     R = eval_pages([pg], None, site_level=False)
     for cid, fnd in R.items():
-        if cid in ("title-unique", "description-unique", "schema-article", "img-dimensions", "h1", "img-alt"):
+        if cid in ("title-unique", "description-unique", "schema-article", "img-dimensions", "h1", "img-alt",
+                   "links-internal", "hreflang", "scripts-blocking"):
             continue
         fnd.basis = "source"
         fnd.where = fnd.where or [rel]
@@ -1312,39 +1400,93 @@ def source_findings(p: Project):
 
 
 class PageData:
-    def __init__(self, url, path, status, parser, headers, file=None):
+    def __init__(self, url, path, status, parser, headers, file=None, hops=0):
         self.url, self.path, self.status = url, path, status
         self.parser, self.headers, self.file = parser, headers, file
-        robots = (parser.meta("robots") or "") + " " + (headers.get("x-robots-tag") or "")
-        self.noindex = "noindex" in robots.lower()
+        self.hops = hops
+        self.flags = probe.robots_flags(parser, headers)
+        self.noindex = self.flags["noindex"]
         self.refresh = parser.meta("refresh") is not None
+        self.linked_from = set()        # refs of the pages that link here
+        self.crawler_misplaced = None   # head tags a crawler without JavaScript still gets in <body>
+        self.misplaced_for = []         # ...and which crawlers: [] when no crawler was asked
 
     @property
     def ref(self):
         return self.file or self.path
 
+    @property
+    def misplaced(self):
+        if self.crawler_misplaced is not None:
+            return self.crawler_misplaced
+        return self.parser.misplaced_head_tags()
+
 
 class Rendered:
     def __init__(self, basis):
         self.basis = basis            # "html:<dir>" | "url:<origin>"
-        self.pages = []
+        self.pages = []               # one PageData per final URL
         self.robots = None            # (text, where) | None ; False = checked, absent
+        self.robots_error = None      # HTTP status when /robots.txt answers 5xx
         self.sitemap = None           # (entries, where) | False
         self.llms = None              # where | False
         self.not_found = None         # (status, detail)
+        self.section_404 = []         # (path, status, noindex): a missing item under each section
         self.favicon = False
+        self.files = None             # html mode: every file in the output dir, relative
+        self.link_status = {}         # url mode: normalised path -> HTTP status of a link target
+        self.redirects = {}           # url mode: normalised requested path -> final path
+        self.unchecked_links = 0      # url mode: internal link targets left unfetched (request budget)
+        self.complete = True          # every page that was discovered was also read
+        self.hosts = None             # live origin: (variant, status, hops, final_url, error, kind)
+        self.bots = None              # live origin: probe.bot_matrix rows for the homepage
+        self.live = False             # a real origin, not a local server or a build directory
+        self.site_hosts = set()       # hosts this site names as its own (sitemap, canonicals)
+        self.og_image = None          # (url, loads: bool, detail) for the homepage's og:image; None = not checked
+
+
+def _dominant_host(urls):
+    """The host most of these URLs use: a sitemap or a set of canonicals can name
+    stray hosts, and only the dominant one is the site's own."""
+    hosts = [urllib.parse.urlsplit(u).netloc.lower() for u in urls if is_url(u)]
+    return max(set(hosts), key=hosts.count) if hosts else ""
+
+
+ASSET_DIRS = ("_next", "assets", "_astro")
+LINK_IGNORE = ("/api/", "/cdn-cgi/", "/_next/", "/.netlify/", "/wp-json/", "/_vercel/")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg")
+# Crawlers that read the HTML as sent (probe UA preset, display name). Googlebot is
+# absent on purpose: it renders JavaScript, which moves streamed head tags into place.
+NOJS_CRAWLERS = (("bingbot", "Bingbot"), ("gptbot", "GPTBot"), ("oai-searchbot", "OAI-SearchBot"),
+                 ("claudebot", "ClaudeBot"), ("perplexity", "PerplexityBot"))
+
+
+def _home_og_image(r):
+    """The homepage's og:image value, or ''. It is the image most shares will show."""
+    home = next((pg for pg in r.pages if pg.status == 200 and norm_path(pg.path) == "/"), None)
+    return (home.parser.meta("og:image") or "").strip() if home else ""
+
+
+def _bare_host(netloc):
+    return netloc.lower().removeprefix("www.")
 
 
 def html_dir_evidence(root, limit=500):
     root = os.path.abspath(root)
     r = Rendered(f"html:{root}")
-    files = []
+    files, every = [], set()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and d not in ("_next", "assets", "_astro"))
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        rel_dir = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        in_assets = rel_dir != "." and rel_dir.split("/")[0] in ASSET_DIRS
         for f in sorted(filenames):
-            if f.lower().endswith((".html", ".htm")):
+            if len(every) < 60000:
+                every.add(f if rel_dir == "." else f"{rel_dir}/{f}")
+            if f.lower().endswith((".html", ".htm")) and not in_assets:
                 files.append(os.path.join(dirpath, f))
+    r.files = every
     files.sort(key=lambda f: (f.count(os.sep), f))
+    r.complete = len(files) <= limit
     for f in files[:limit]:
         rel = os.path.relpath(f, root).replace(os.sep, "/")
         name = os.path.basename(rel).lower()
@@ -1376,53 +1518,96 @@ def html_dir_evidence(root, limit=500):
             if kind == "urlset":
                 entries += ents
         r.sitemap = (entries, ", ".join(sorted(maps)))
+        r.site_hosts.add(_dominant_host(u for u, _ in entries))
     else:
         r.sitemap = False
+    r.site_hosts.add(_dominant_host(c for pg in r.pages for c in pg.parser.link_hrefs("canonical")))
+    r.site_hosts.discard("")
     r.llms = "llms.txt" if os.path.isfile(os.path.join(root, "llms.txt")) else False
     r.favicon = any(os.path.isfile(os.path.join(root, n)) for n in ("favicon.ico", "favicon.svg", "favicon.png"))
+    # A share image on the site's own host is a file in this directory -- or it is missing.
+    img = _home_og_image(r)
+    if is_url(img):
+        s = urllib.parse.urlsplit(img)
+        rel = urllib.parse.unquote(s.path).lstrip("/")
+        if _bare_host(s.netloc) in {_bare_host(h) for h in r.site_hosts}:
+            if rel in every:
+                r.og_image = (img, True, "file is in the build output")
+            elif rel.lower().endswith(IMAGE_EXT) and len(every) < 60000:
+                r.og_image = (img, False, f"{rel} is not in the build output")
     return r
 
 
-def url_evidence(target, n=15, timeout=20, seeds=()):
+_NOT_PAGES = re.compile(r"\.(png|jpe?g|gif|svg|webp|avif|pdf|zip|xml|txt|css|js|mjs|ico|mp4|webm|json|woff2?|ttf)$", re.I)
+
+
+def url_evidence(target, n=15, timeout=20, seeds=(), sections=()):
     """Crawl a running site breadth-first from the homepage, the sitemap and any seed
     paths (a project's own routes), staying on one origin."""
     parts = urllib.parse.urlsplit(target if is_url(target) else "https://" + target)
     origin = f"{parts.scheme}://{parts.netloc}"
     r = Rendered(f"url:{origin}")
+    r.live = not probe._is_loopback(origin)
     home = probe.fetch(origin + "/", timeout=timeout)
     if home.error_kind == "policy":
         return r, 3, home.error
     if home.error_kind == "network" or (home.error and not home.status):
         return r, 5, home.error
-    if home.error_kind == "site" or home.status in (403, 429):
+    if home.error_kind == "site" or home.status in (401, 403, 429):
         return r, 4, f"HTTP {home.status} -- the site refuses automated clients"
+    if home.error:
+        return r, 5, home.error  # e.g. an undecodable body: never score a page that was not read
 
-    def page_of(res, url):
-        parser = parse_html_file(res.text)
-        path = urllib.parse.urlsplit(res.final_url or url).path or "/"
-        return PageData(res.final_url or url, path, res.status, parser, res.headers)
+    by_path = {}
 
-    r.pages.append(page_of(home, origin + "/"))
-    queue, seen = [], {"/"}
+    def add_page(res, requested):
+        """Record a response. Returns the page, or None when it only confirmed a redirect."""
+        final = urllib.parse.urlsplit(res.final_url or origin + requested).path or "/"
+        r.link_status[norm_path(requested)] = res.status
+        if norm_path(final) != norm_path(requested):
+            r.redirects[norm_path(requested)] = final
+        r.link_status.setdefault(norm_path(final), res.status)
+        if norm_path(final) in by_path:
+            return None
+        pg = PageData(res.final_url or origin + requested, final, res.status, parse_html_file(res.text),
+                      res.headers, hops=len(res.chain) - 1)
+        by_path[norm_path(final)] = pg
+        r.pages.append(pg)
+        return pg
 
-    def enqueue(u):
-        s = urllib.parse.urlsplit(urllib.parse.urljoin(origin + "/", u))
+    queue, seen, inbound, link_targets = [], {"/"}, {}, {}
+
+    def enqueue(href, base=None, source=None):
+        s = urllib.parse.urlsplit(urllib.parse.urljoin(base or origin + "/", href))
         if s.scheme not in ("http", "https") or not s.path:
             return
         if s.netloc and s.netloc != parts.netloc and not _same_site(s.netloc, parts.netloc, r):
             return
         path = s.path
-        if re.search(r"\.(png|jpe?g|gif|svg|webp|pdf|zip|xml|txt|css|js|ico|mp4|webm|json)$", path, re.I):
+        if source is not None:
+            inbound.setdefault(norm_path(path), set()).add(source)
+            link_targets.setdefault(norm_path(path), path)
+        if _NOT_PAGES.search(path):
             return
         if path not in seen:
             seen.add(path)
             queue.append(path + (("?" + s.query) if s.query and len(s.query) < 40 else ""))
+
+    def links_of(pg):
+        for a in pg.parser.anchors:
+            href = a["href"].strip()
+            if href and not href.startswith("#") and not href.lower().startswith(("javascript:", "mailto:", "tel:")):
+                enqueue(href, pg.url, pg.ref)
+
+    home_page = add_page(home, "/")
 
     rb = probe.fetch(origin + "/robots.txt", timeout=timeout)
     if rb.ok and rb.status == 200 and b"<html" not in rb.body[:400].lower():
         r.robots = (rb.text, f"{origin}/robots.txt")
     else:
         r.robots = False
+        if rb.status and rb.status >= 500:
+            r.robots_error = rb.status
     sm_url = origin + "/sitemap.xml"
     if r.robots:
         _, sms, _ = probe.parse_robots(r.robots[0])
@@ -1432,15 +1617,18 @@ def url_evidence(target, n=15, timeout=20, seeds=()):
     entries, errors = _sitemap_from(sm_url, origin, timeout)
     if entries:
         r.sitemap = (entries, sm_url)
-        r.site_hosts = {urllib.parse.urlsplit(u).netloc for u, _ in entries}
+        if not r.live:  # a local build's sitemap and links name the production host
+            r.site_hosts = {_dominant_host(u for u, _ in entries)} - {""}
     else:
         r.sitemap = False
     for path in seeds:
         enqueue(path)
     for u, _ in entries:
-        enqueue(urllib.parse.urlsplit(u).path or "/")
-    for a in r.pages[0].parser.anchors:
-        enqueue(a["href"])
+        host = urllib.parse.urlsplit(u).netloc
+        if not host or host == parts.netloc or _same_site(host, parts.netloc, r):
+            enqueue(urllib.parse.urlsplit(u).path or "/")
+    if home_page:
+        links_of(home_page)
     i = 0
     while i < len(queue) and len(r.pages) < n:
         path = queue[i]
@@ -1450,17 +1638,94 @@ def url_evidence(target, n=15, timeout=20, seeds=()):
             continue
         ctype = res.headers.get("content-type", "")
         if "html" not in ctype and not res.body.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
+            r.link_status[norm_path(path)] = res.status
             continue
-        pg = page_of(res, origin + path)
-        r.pages.append(pg)
-        for a in pg.parser.anchors:
-            enqueue(a["href"])
+        pg = add_page(res, urllib.parse.urlsplit(path).path)
+        if pg and pg.status == 200:
+            links_of(pg)
+    # Link targets beyond the page budget: status only. Local servers are free to query;
+    # a live site gets a small, fixed number of extra requests.
+    budget = 300 if not r.live else 25
+    r.complete = not [p for p in queue[i:] if norm_path(p) not in r.link_status]
+    rest = [path for np, path in link_targets.items() if np not in r.link_status and not _NOT_PAGES.search(path)]
+    for path in rest[:budget]:
+        res = probe.fetch(origin + path, timeout=timeout)
+        if res.status:
+            r.link_status[norm_path(path)] = res.status
+            final = urllib.parse.urlsplit(res.final_url or "").path
+            if final and norm_path(final) != norm_path(path):
+                r.redirects[norm_path(path)] = final
+    r.unchecked_links = max(0, len(rest) - budget)
+    for pg in r.pages:
+        pg.linked_from = inbound.get(norm_path(pg.path), set()) - {pg.ref}
+
+    # Head tags that arrive in <body>: ask again as each crawler that does not run
+    # JavaScript. A server that answers one of them correctly (a hand-written
+    # htmlLimitedBots list, a CDN rule) says nothing about the others.
+    for pg in [p for p in r.pages if p.status == 200 and p.parser.misplaced_head_tags()][:5]:
+        answered, tags, who = 0, [], []
+        for name, label in NOJS_CRAWLERS:
+            res = probe.fetch(pg.url, ua=probe.UA_PRESETS[name], timeout=timeout)
+            if res.status != 200 or res.error:
+                continue        # refused at the edge: ai-crawlers reports that
+            answered += 1
+            late = parse_html_file(res.text).misplaced_head_tags()
+            if late:
+                who.append(label)
+                tags += [t for t in late if t not in tags]
+        if answered:
+            pg.crawler_misplaced, pg.misplaced_for = tags, who
+
     ll = probe.fetch(origin + "/llms.txt", timeout=timeout)
     r.llms = f"{origin}/llms.txt" if ll.ok and ll.status == 200 and b"<html" not in ll.body[:500].lower() else False
-    nf = probe.fetch(f"{origin}/seo-scan-missing-{int(time.time())}", timeout=timeout)
+    stamp = int(time.time())
+    nf = probe.fetch(f"{origin}/seo-scan-missing-{stamp}", timeout=timeout)
     r.not_found = (nf.status, f"GET /seo-scan-missing-* returned HTTP {nf.status}")
+    # A missing item inside a section is a different code path from a missing top-level
+    # URL (a dynamic route with a streamed loading state answers 200 for both).
+    wanted = list(dict.fromkeys(
+        [s.rstrip("/") for s in sections if s.strip("/")] +
+        ["/" + pg.path.strip("/").split("/")[0] for pg in r.pages
+         if pg.status == 200 and pg.path.strip("/").count("/") >= 1]))
+    # A missing *file* is a third path: a catch-all first segment (a root `[locale]`
+    # route, an SPA rewrite that skips extensionless paths) can answer 200 for it alone.
+    for label, path in [(f"{sec}/seo-scan-missing-*", f"{sec}/seo-scan-missing-{stamp}") for sec in wanted[:4]] + \
+                       [("/seo-scan-missing-*.html", f"/seo-scan-missing-{stamp}.html")]:
+        res = probe.fetch(origin + path, timeout=timeout)
+        if res.status:
+            noindex = probe.robots_flags(parse_html_file(res.text), res.headers)["noindex"] if res.status == 200 else False
+            r.section_404.append((label, res.status, noindex))
     fav = probe.fetch(origin + "/favicon.ico", timeout=timeout)
     r.favicon = bool(fav.ok and fav.status == 200 and fav.body)
+    # og:image: a tag that points at nothing shows no preview. On a local server the
+    # image is named on the production host, so ask the server being scanned for it.
+    img = _home_og_image(r)
+    if is_url(img):
+        s = urllib.parse.urlsplit(img)
+        if _same_site(s.netloc, parts.netloc, r):
+            img_url = origin + (s.path or "/") + (f"?{s.query}" if s.query else "")
+        else:
+            img_url = img if r.live else None     # a CDN host is only reachable from a live scan
+        if img_url:
+            res = probe.fetch(img_url, timeout=timeout, max_bytes=400_000)
+            ctype = (res.headers.get("content-type") or "").split(";")[0].strip().lower() if res.status else ""
+            if res.status == 200 and ctype.startswith("image/"):
+                r.og_image = (img, True, f"HTTP 200, {ctype}")
+            elif res.status == 200:
+                r.og_image = (img, False, f"HTTP 200 but Content-Type is {ctype or 'missing'}, not an image")
+            elif res.status in (404, 410) or res.status >= 500:
+                r.og_image = (img, False, f"HTTP {res.status}")
+            # anything else (blocked by policy, refused, unreachable) stays unverified
+
+    if r.live and not parts.port and not re.match(r"^[\d.]+$", parts.hostname or ""):
+        host = parts.hostname or ""
+        apex = host[4:] if host.startswith("www.") else host
+        r.hosts = []
+        for variant in (f"http://{apex}/", f"http://www.{apex}/", f"https://{apex}/", f"https://www.{apex}/"):
+            res = probe.fetch(variant, timeout=timeout)
+            r.hosts.append((variant, res.status, len(res.chain) - 1, res.final_url, res.error, res.error_kind))
+        rows, blocked = probe.bot_matrix(origin + "/", timeout, EDGE_UAS)
+        r.bots = None if blocked else rows
     return r, 0, None
 
 
@@ -1529,8 +1794,7 @@ class LocalServer:
 
 def _same_site(netloc, origin_netloc, r):
     # Sitemaps and links on a local build usually name the production host.
-    hosts = getattr(r, "site_hosts", set())
-    return netloc in hosts or netloc.replace("www.", "") == origin_netloc.replace("www.", "")
+    return netloc.lower() in r.site_hosts or netloc.replace("www.", "") == origin_netloc.replace("www.", "")
 
 
 def _sitemap_from(url, origin, timeout):
@@ -1562,6 +1826,205 @@ def _sitemap_from(url, origin, timeout):
 # --------------------------------------------------------------------------
 
 
+def hreflang_finding(pages, basis):
+    """Validity of each page's own annotations, plus return links between the pages read."""
+    tagged = [pg for pg in pages
+              if any("alternate" in lk["rel"].split() and lk["hreflang"].strip() for lk in pg.parser.links)]
+    if not tagged:
+        return Finding("na", ["no hreflang annotations in the sample"], basis=basis)
+    by_path = {norm_path(pg.path): pg for pg in pages}
+    hard, soft = [], []
+    for pg in tagged:
+        canon = pg.parser.link_href("canonical")
+        page_abs = canon if canon and is_url(canon) else (pg.url if is_url(pg.url) else "")
+        alts, issues = probe.hreflang_issues(pg.parser, page_abs)
+        for issue in issues:
+            (soft if issue.startswith("no x-default") else hard).append((pg, issue))
+        for code, href in alts:
+            other = by_path.get(norm_path(href)) if href else None
+            if other is None or other is pg:
+                continue
+            back = {norm_path(h) for _, h in probe.hreflang_issues(other.parser, "")[0]}
+            if norm_path(pg.path) not in back:
+                hard.append((pg, f"{other.ref} ({code}) does not link back"))
+    if hard:
+        refs = {pg.ref for pg, _ in hard}
+        return Finding("fail" if len(refs) / len(tagged) > 0.25 else "warn",
+                       [f"{pg.ref}: {issue}" for pg, issue in hard[:10]], sorted(refs)[:10],
+                       "Every language version must list itself and every other version, and each "
+                       "version must link back.", basis)
+    if soft:
+        return Finding("warn", [f"{pg.ref}: {issue}" for pg, issue in soft[:6]],
+                       sorted({pg.ref for pg, _ in soft})[:6],
+                       "x-default names the page for users whose language has no version.", basis)
+    return Finding("pass", [f"{len(tagged)} page(s) with valid, reciprocal hreflang"], basis=basis)
+
+
+def internal_links_finding(rendered, pages, basis):
+    """Broken internal links, and pages nothing links to."""
+    broken, checked = [], 0
+    html_mode = rendered.files is not None
+    live_pages = [pg for pg in rendered.pages if pg.status == 200]
+    inbound = {}
+    for pg in live_pages:
+        base = ("https://seo-scan.invalid/" + pg.file) if html_mode else pg.url
+        own = urllib.parse.urlsplit(base).netloc.lower()
+        for a in pg.parser.anchors:
+            href = a["href"].strip()
+            if not href or href.startswith("#") or href.lower().startswith(("javascript:", "mailto:", "tel:", "sms:", "data:")):
+                continue
+            t = urllib.parse.urlsplit(urllib.parse.urljoin(base, href))
+            if t.scheme not in ("http", "https"):
+                continue
+            host = t.netloc.lower()
+            if host != own and host not in rendered.site_hosts and \
+                    host.removeprefix("www.") != own.removeprefix("www."):
+                continue
+            path = urllib.parse.unquote(t.path or "/")
+            if path.startswith(LINK_IGNORE):
+                continue
+            np = norm_path(path)
+            inbound.setdefault(np, set()).add(pg.ref)
+            if html_mode:
+                rel = path.lstrip("/")
+                stem = rel.rstrip("/")
+                candidates = {rel, f"{stem}/index.html" if stem else "index.html", f"{stem}.html",
+                              f"{stem}/index.htm", f"{stem}.htm"}
+                checked += 1
+                if not candidates & rendered.files:
+                    broken.append((pg, href, "no such file in the build output"))
+            else:
+                status = rendered.link_status.get(np)
+                if status is None:
+                    continue
+                checked += 1
+                if status in (404, 410) or status >= 500:
+                    broken.append((pg, href, f"HTTP {status}"))
+    orphans = []
+    if rendered.complete and len(live_pages) > 1:
+        home = next((pg for pg in live_pages if norm_path(pg.path) == "/"), live_pages[0])
+        orphans = [pg for pg in pages if pg is not home and not (inbound.get(norm_path(pg.path), set()) - {pg.ref})]
+    note = ""
+    if not html_mode and rendered.unchecked_links:
+        note = f"{rendered.unchecked_links} more link target(s) were not fetched (request budget)."
+    if broken:
+        refs = {pg.ref for pg, _, _ in broken}
+        return Finding("fail" if len(refs) / max(1, len(live_pages)) > 0.25 else "warn",
+                       [f"{pg.ref}: link to {trunc(href, 60)} -- {why}" for pg, href, why in broken[:10]],
+                       sorted(refs)[:10], note, basis)
+    if orphans:
+        return Finding("warn", [f"{pg.ref}: no other page links to it" for pg in orphans[:10]],
+                       [pg.ref for pg in orphans[:10]],
+                       ("Orphan pages are only discoverable through the sitemap. " + note).strip(), basis)
+    if not checked and len(live_pages) < 2:
+        return Finding("unknown", ["only one page reached and it has no internal links"], basis=basis)
+    return Finding("pass", [f"{checked} internal link(s) resolve; every page is linked"], [], note, basis)
+
+
+def sitemap_urls_finding(rendered, basis):
+    """Every sitemap URL should be live, indexable and its own canonical -- and every
+    indexable page should be listed."""
+    entries, where = rendered.sitemap
+    html_mode = rendered.files is not None
+    by_path = {}
+    for pg in rendered.pages:
+        by_path.setdefault(norm_path(pg.path), pg)
+
+    def bare(host):
+        return host.lower().removeprefix("www.")
+    hosts = [bare(urllib.parse.urlsplit(u).netloc) for u, _ in entries]
+    if rendered.live:
+        own = bare(urllib.parse.urlsplit(rendered.basis[4:]).netloc)
+    else:  # a build directory or local server: the sitemap names production
+        own = max(set(hosts), key=hosts.count) if hosts else ""
+    bad, checked = [], 0
+    for u, _ in entries:
+        if bare(urllib.parse.urlsplit(u).netloc) != own:
+            checked += 1
+            bad.append((u, f"is on another host than {own} -- search engines ignore cross-host entries"))
+            continue
+        ext = os.path.splitext(urllib.parse.urlsplit(u).path)[1].lower()
+        if ext and ext not in (".html", ".htm", ".php", ".asp", ".aspx"):
+            continue
+        np = norm_path(u)
+        if np in rendered.redirects:
+            checked += 1
+            bad.append((u, f"redirects to {rendered.redirects[np]}"))
+            continue
+        pg = by_path.get(np)
+        if pg is None:
+            status = rendered.link_status.get(np)
+            if html_mode:
+                checked += 1
+                bad.append((u, "no such page in the build output"))
+            elif status and status != 200:
+                checked += 1
+                bad.append((u, f"HTTP {status}"))
+            continue
+        checked += 1
+        canon = {norm_path(c) for c in pg.parser.link_hrefs("canonical") if c.strip()}
+        if pg.status != 200:
+            bad.append((u, f"HTTP {pg.status}"))
+        elif pg.noindex:
+            bad.append((u, "the page is noindex"))
+        elif canon and np not in canon:
+            bad.append((u, f"its canonical is {sorted(canon)[0]}"))
+    listed = {norm_path(u) for u, _ in entries if bare(urllib.parse.urlsplit(u).netloc) == own}
+    missing = []
+    for pg in rendered.pages:
+        canon = {norm_path(c) for c in pg.parser.link_hrefs("canonical") if c.strip()}
+        if pg.status == 200 and not pg.noindex and not pg.refresh and norm_path(pg.path) not in listed \
+                and (not canon or norm_path(pg.path) in canon):
+            missing.append(pg)
+    if bad:
+        return Finding(frac_status(len(bad), checked, 0.1),
+                       [f"{trunc(u, 70)}: {why}" for u, why in bad[:10]], [where],
+                       "A sitemap is a list of the URLs you want indexed: drop redirects, 404s, noindex "
+                       "and non-canonical URLs from it.", basis)
+    if missing:
+        return Finding("warn", [f"{pg.ref}: indexable but not in the sitemap" for pg in missing[:10]], [where],
+                       basis=basis)
+    if not checked:
+        return Finding("unknown", ["no sitemap URL was among the pages read"], [where], basis=basis)
+    return Finding("pass", [f"{checked} sitemap URL(s) checked: all live, indexable and canonical"], basis=basis)
+
+
+def host_canonical_finding(rows, basis):
+    """rows: (variant, status, hops, final_url, error, error_kind) for the four host variants."""
+    if rows is None:
+        return Finding("na", ["measured on a live origin only (not a local server or build directory)"])
+    if any(r[5] == "policy" for r in rows):
+        return Finding("unknown", [f"{r[0]}: {r[4]}" for r in rows if r[5] == "policy"][:4],
+                       note="This environment's network policy blocks some variants; run from a machine "
+                            "that can reach them.", basis=basis)
+    ok = [r for r in rows if not r[4] and r[1]]
+    failed = [r for r in rows if r[4] or not r[1]]
+    evidence = [f"{r[0]} -> {r[3]} (HTTP {r[1]}, {r[2]} hop{'s' if r[2] != 1 else ''})" for r in ok] + \
+               [f"{r[0]}: {trunc(r[4] or 'no response', 60)}" for r in failed]
+    if len(ok) < 2:
+        return Finding("unknown", evidence, basis=basis)
+    finals = {r[3].rstrip("/") for r in ok}
+    insecure = [r for r in ok if r[3].startswith("http://")]
+    if len(finals) > 1 or insecure:
+        return Finding("fail", evidence, ["server / CDN redirect rules"],
+                       "Every variant must end at one https origin, or the site is indexed as duplicates."
+                       if len(finals) > 1 else "HTTP is served without a redirect to HTTPS.", basis)
+    if any(r[2] > 2 for r in ok) or failed:
+        return Finding("warn", evidence, ["server / CDN redirect rules"],
+                       "Three or more hops is a redirect chain: point each variant straight at the final URL. "
+                       "A variant that does not resolve loses the visitors who type it.", basis)
+    return Finding("pass", [f"all {len(ok)} variants reach {next(iter(finals))} in two hops or fewer"], basis=basis)
+
+
+def edge_refusals(rows):
+    """AI crawler user agents refused while a browser gets HTTP 200 (probe.bot_matrix rows)."""
+    base = next((r for r in rows or [] if r["ua"] == "browser"), None)
+    if not base or base["status"] != 200:
+        return []
+    return [r for r in rows if r["ua"] in ("oai-searchbot", "claudebot", "perplexity", "gptbot")
+            and (r["status"] in (401, 403, 406, 429, 503) or r["kind"] == "site" or not r["status"])]
+
+
 def eval_pages(pages, rendered, site_level=True):
     F = {}
     live = [pg for pg in pages if pg.status == 200 and not pg.refresh]
@@ -1574,7 +2037,8 @@ def eval_pages(pages, rendered, site_level=True):
 
     # noindex
     if home and home.noindex:
-        F["noindex-sitewide"] = Finding("fail", [f"homepage {home.ref} is noindex"], [home.ref], basis=basis)
+        F["noindex-sitewide"] = Finding("fail", [f"homepage {home.ref} is noindex: {'; '.join(home.flags['raw'][:2])}"],
+                                        [home.ref], basis=basis)
     elif len(live) > 1 and len(live) - len(indexable) > len(live) / 2:
         F["noindex-sitewide"] = Finding("fail", [f"{len(live) - len(indexable)}/{len(live)} pages are noindex"],
                                         [pg.ref for pg in live if pg.noindex][:8], basis=basis)
@@ -1594,10 +2058,12 @@ def eval_pages(pages, rendered, site_level=True):
     missing = [pg for pg in pages if not pg.parser.title]
     badlen = [pg for pg in pages if pg.parser.title and not 15 <= len(pg.parser.title) <= 65]
     default = [pg for pg in pages if pg.parser.title.strip().lower() in DEFAULT_TITLES]
-    if missing or default:
+    several = [pg for pg in pages if len({t["text"] for t in pg.parser.titles if t["text"]}) > 1]
+    if missing or default or several:
         F["title"] = Finding("fail", [f"{pg.ref}: MISSING" for pg in missing[:6]] +
-                             [f"{pg.ref}: starter title {pg.parser.title!r}" for pg in default[:6]],
-                             [pg.ref for pg in (missing + default)[:10]], basis=basis)
+                             [f"{pg.ref}: starter title {pg.parser.title!r}" for pg in default[:6]] +
+                             [f"{pg.ref}: {len(pg.parser.titles)} <title> tags with different text" for pg in several[:6]],
+                             [pg.ref for pg in (missing + default + several)[:10]], basis=basis)
     elif badlen:
         F["title"] = Finding("warn", [f"{pg.ref}: {len(pg.parser.title)} chars {trunc(pg.parser.title, 60)!r}"
                                       for pg in badlen[:10]], [pg.ref for pg in badlen[:10]], basis=basis)
@@ -1623,46 +2089,82 @@ def eval_pages(pages, rendered, site_level=True):
     missing = [pg for pg in pages if not (pg.parser.meta("description") or "").strip()]
     badlen = [pg for pg in pages if pg.parser.meta("description") and not 70 <= len(pg.parser.meta("description")) <= 165]
     starter = [pg for pg in pages if "generated by create next app" in (pg.parser.meta("description") or "").lower()]
+    several = [pg for pg in pages if len({d.strip() for d in pg.parser.meta_all("description") if d.strip()}) > 1]
     if missing or starter:
         status = "fail" if (home in missing or home in starter or len(missing) / n > 0.25 or starter) else "warn"
         F["description"] = Finding(status, [f"{pg.ref}: MISSING" for pg in missing[:8]] +
                                    [f"{pg.ref}: starter description" for pg in starter[:4]],
                                    [pg.ref for pg in (missing + starter)[:10]], basis=basis)
-    elif badlen:
-        F["description"] = Finding("warn", [f"{pg.ref}: {len(pg.parser.meta('description'))} chars" for pg in badlen[:10]],
-                                   [pg.ref for pg in badlen[:10]], basis=basis)
+    elif badlen or several:
+        F["description"] = Finding("warn", [f"{pg.ref}: {len(pg.parser.meta('description'))} chars" for pg in badlen[:10]] +
+                                   [f"{pg.ref}: several different meta descriptions" for pg in several[:4]],
+                                   [pg.ref for pg in (badlen + several)[:10]], basis=basis)
     else:
         F["description"] = Finding("pass", [f"all {len(pages)} page(s) have a 70-165 char description"], basis=basis)
 
     # canonical
-    missing = [pg for pg in pages if not pg.parser.link_href("canonical")]
-    relative = [pg for pg in pages if pg.parser.link_href("canonical") and not is_url(pg.parser.link_href("canonical"))]
-    local = [pg for pg in pages if is_url(pg.parser.link_href("canonical") or "")
-             and not good_site_url(pg.parser.link_href("canonical"))]
+    def canon(pg):
+        return pg.parser.link_href("canonical")
+    missing = [pg for pg in pages if not canon(pg)]
+    relative = [pg for pg in pages if canon(pg) and not is_url(canon(pg))]
+    local = [pg for pg in pages if is_url(canon(pg) or "") and not good_site_url(canon(pg))]
+    conflict = [pg for pg in pages if len({c.strip() for c in pg.parser.link_hrefs("canonical") if c.strip()}) > 1]
     targets = {}
     for pg in pages:
-        c = pg.parser.link_href("canonical")
+        c = canon(pg)
         if c and norm_path(c) != norm_path(pg.path):
             targets.setdefault(norm_path(c), []).append(pg)
     collapsed = [(t, g) for t, g in targets.items() if len(g) >= 2]
-    if collapsed:
+    off_host = []
+    if rendered is not None and rendered.live:
+        for pg in pages:
+            c = canon(pg)
+            if c and is_url(c) and good_site_url(c) and norm_path(c) == norm_path(pg.path):
+                cs, ps = urllib.parse.urlsplit(c), urllib.parse.urlsplit(pg.url)
+                if (cs.scheme, cs.netloc.lower()) != (ps.scheme, ps.netloc.lower()):
+                    off_host.append(pg)
+    if conflict:
+        F["canonical"] = Finding("fail", [f"{pg.ref}: {len(pg.parser.link_hrefs('canonical'))} canonical tags: "
+                                          f"{', '.join(pg.parser.link_hrefs('canonical')[:3])}" for pg in conflict[:6]],
+                                 [pg.ref for pg in conflict[:8]],
+                                 "Conflicting canonicals cancel each other: search engines ignore them all.", basis)
+    elif collapsed:
         t, g = max(collapsed, key=lambda x: len(x[1]))
         F["canonical"] = Finding("fail", [f"{len(g)} pages declare canonical {t}: {', '.join(pg.ref for pg in g[:6])}"],
                                  [pg.ref for pg in g[:8]],
                                  "Those pages tell search engines they are duplicates of another URL.", basis)
     elif local:
-        F["canonical"] = Finding("fail", [f"{pg.ref}: canonical {pg.parser.link_href('canonical')}" for pg in local[:6]],
+        F["canonical"] = Finding("fail", [f"{pg.ref}: canonical {canon(pg)}" for pg in local[:6]],
                                  [pg.ref for pg in local[:6]], "Canonical points at a placeholder or local host.", basis)
     elif missing:
         per_page("canonical", missing, lambda pg: f"{pg.ref}: MISSING")
     elif relative:
-        F["canonical"] = Finding("warn", [f"{pg.ref}: relative {pg.parser.link_href('canonical')}" for pg in relative[:6]],
+        F["canonical"] = Finding("warn", [f"{pg.ref}: relative {canon(pg)}" for pg in relative[:6]],
                                  [pg.ref for pg in relative[:6]], "Use absolute URLs.", basis)
+    elif off_host:
+        F["canonical"] = Finding("warn", [f"{pg.url} declares {canon(pg)}" for pg in off_host[:6]],
+                                 [pg.ref for pg in off_host[:6]],
+                                 "The canonical names a different scheme or host than the one serving the page; "
+                                 "it should be the URL the other variants redirect to.", basis)
     else:
         other = [pg for ts in targets.values() for pg in ts]
         F["canonical"] = Finding("warn" if other else "pass",
-                                 [f"{pg.ref} -> {pg.parser.link_href('canonical')}" for pg in other[:6]]
+                                 [f"{pg.ref} -> {canon(pg)}" for pg in other[:6]]
                                  or [f"all {len(pages)} page(s) self-canonical"], [pg.ref for pg in other[:6]], basis=basis)
+
+    # head tags that only exist outside <head>
+    late = [pg for pg in pages if pg.misplaced]
+    F["meta-in-head"] = Finding(frac_status(len(late), len(pages)),
+                                [f"{pg.ref}: {', '.join(pg.misplaced)} outside <head>"
+                                 + (f" for {', '.join(pg.misplaced_for)}" if pg.misplaced_for else "")
+                                 for pg in late[:10]]
+                                or [f"all {len(pages)} page(s) carry their head tags in <head>"],
+                                [pg.ref for pg in late[:10]],
+                                "Delivered in the body, these tags are invisible to crawlers that do not run "
+                                "JavaScript, and search engines read rel=canonical from the head only."
+                                if late else "", basis)
+    if site_level:
+        F["hreflang"] = hreflang_finding(pages, basis)
 
     per_page("html-lang", [pg for pg in live if not pg.parser.html_lang], lambda pg: f"{pg.ref}: no lang",
              fail_any=True)
@@ -1677,9 +2179,22 @@ def eval_pages(pages, rendered, site_level=True):
     # headings and images -- meaningless on an empty JavaScript shell
     shell_refs = {pg.ref for pg in pages if probe._render_check(pg.parser, None)[0].startswith("CLIENT-RENDERED")}
     content = [pg for pg in pages if pg.ref not in shell_refs]
+
+    def h1s(pg):
+        return sum(1 for h in pg.parser.headings if h[0] == 1)
     if content:
-        per_page("h1", [pg for pg in content if sum(1 for h in pg.parser.headings if h[0] == 1) != 1],
-                 lambda pg: f"{pg.ref}: {sum(1 for h in pg.parser.headings if h[0] == 1)} H1", pool=content)
+        none = [pg for pg in content if h1s(pg) == 0]
+        many = [pg for pg in content if h1s(pg) > 1]
+        if none:
+            F["h1"] = Finding(frac_status(len(none), len(content)),
+                              [f"{pg.ref}: no H1" for pg in none[:8]] + [f"{pg.ref}: {h1s(pg)} H1" for pg in many[:4]],
+                              [pg.ref for pg in (none + many)[:10]], basis=basis)
+        elif many:
+            F["h1"] = Finding("warn", [f"{pg.ref}: {h1s(pg)} H1" for pg in many[:10]], [pg.ref for pg in many[:10]],
+                              "Several H1s are valid HTML and search engines cope; one H1 that names the page "
+                              "is the convention and the clearer signal.", basis)
+        else:
+            F["h1"] = Finding("pass", [f"all {len(content)} page(s) have one H1"], basis=basis)
     imgs = [(pg, im) for pg in content for im in pg.parser.images]
     no_alt = [(pg, im) for pg, im in imgs if im["alt"] is None]
     if imgs:
@@ -1716,10 +2231,15 @@ def eval_pages(pages, rendered, site_level=True):
         elif not is_url(img) or bad_host:
             F["og-image"] = Finding("fail", [f"{home.ref}: og:image {trunc(img, 70)}"], [home.ref],
                                     "og:image must be an absolute URL on the production host.", basis)
+        elif rendered is not None and rendered.og_image and not rendered.og_image[1]:
+            F["og-image"] = Finding("fail", [f"{home.ref}: og:image {trunc(img, 70)} -- {rendered.og_image[2]}"],
+                                    [home.ref], "The tag is there but the image does not load, so link "
+                                    "previews show none.", basis)
         else:
             others = [pg for pg in pages if not og(pg, "og:image")]
+            loads = f" ({rendered.og_image[2]})" if rendered is not None and rendered.og_image else ""
             F["og-image"] = Finding("warn" if others else "pass",
-                                    [f"{pg.ref}: no og:image" for pg in others[:6]] or [f"og:image {trunc(img, 70)}"],
+                                    [f"{pg.ref}: no og:image" for pg in others[:6]] or [f"og:image {trunc(img, 70)}{loads}"],
                                     [pg.ref for pg in others[:6]], basis=basis)
     per_page("twitter-card", [pg for pg in pages if not og(pg, "twitter:card")], lambda pg: f"{pg.ref}: no twitter:card")
 
@@ -1737,17 +2257,22 @@ def eval_pages(pages, rendered, site_level=True):
     else:
         F["schema-valid"] = Finding("na", ["no JSON-LD blocks to validate"], basis=basis)
     if home:
-        ht = set()
-        for types, _ in home.parser.jsonld()[0]:
-            ht |= set(types)
-        org = {t for t in ht if is_org_type(t)}
+        nodes = home.parser.jsonld_nodes()
+        ht = {t for node in nodes for t in probe.node_types(node)}
+        org_nodes = [nd for nd in nodes if any(is_org_type(t) for t in probe.node_types(nd))]
+        site_nodes = [nd for nd in nodes if "WebSite" in probe.node_types(nd)]
         broken = home.parser.jsonld()[1]
+        thin = [f"{probe.node_types(nd)[0]} has no {k}" for nd in (org_nodes[:1] + site_nodes[:1])
+                for k in ("name", "url") if not nd.get(k)]
         if broken and not ht:
             F["schema-org"] = Finding("fail", [f"{home.ref}: homepage JSON-LD does not parse ({broken[0][1]})"],
                                       [home.ref], "Fix `schema-valid` first; the entity may already be there.", basis)
-        elif org and "WebSite" in ht:
+        elif org_nodes and site_nodes and thin:
+            F["schema-org"] = Finding("warn", [f"{home.ref}: {'; '.join(thin)}"], [home.ref],
+                                      "name and url are what tie the entity to the site.", basis)
+        elif org_nodes and site_nodes:
             F["schema-org"] = Finding("pass", [f"homepage @types: {', '.join(sorted(ht))}"], basis=basis)
-        elif org or "WebSite" in ht:
+        elif org_nodes or site_nodes:
             F["schema-org"] = Finding("warn", [f"homepage has {', '.join(sorted(ht))}; needs both an "
                                                f"Organization-type entity and WebSite"], [home.ref], basis=basis)
         else:
@@ -1755,29 +2280,59 @@ def eval_pages(pages, rendered, site_level=True):
                                       basis=basis)
     articles = [pg for pg in content if ARTICLE_PATH.match(norm_path(pg.path) + "/")]
     if articles:
-        bad = [pg for pg in articles if not ({t for ts, _ in pg.parser.jsonld()[0] for t in ts} & ARTICLE_TYPES)]
-        F["schema-article"] = Finding("fail" if bad else "pass",
-                                      [f"{pg.ref}: no Article/BlogPosting" for pg in bad[:8]]
-                                      or [f"{len(articles)} article page(s) typed"], [pg.ref for pg in bad[:8]],
-                                      basis=basis)
+        untyped, partial = [], []
+        for pg in articles:
+            nodes = [nd for nd in pg.parser.jsonld_nodes() if set(probe.node_types(nd)) & ARTICLE_TYPES]
+            if not nodes:
+                untyped.append(pg)
+                continue
+            lacking = [k for k in ("headline", "datePublished", "author") if not nodes[0].get(k)]
+            if lacking:
+                partial.append((pg, lacking))
+        if untyped:
+            F["schema-article"] = Finding("fail", [f"{pg.ref}: no Article/BlogPosting" for pg in untyped[:8]],
+                                          [pg.ref for pg in untyped[:8]], basis=basis)
+        elif partial:
+            F["schema-article"] = Finding("warn", [f"{pg.ref}: Article without {', '.join(k)}" for pg, k in partial[:8]],
+                                          [pg.ref for pg, _ in partial[:8]],
+                                          "A dated, attributed article is what search and AI systems can trust "
+                                          "and date; fill these from the post's own data.", basis)
+        else:
+            F["schema-article"] = Finding("pass", [f"{len(articles)} article page(s) typed, dated and attributed"],
+                                          basis=basis)
     else:
         F["schema-article"] = Finding("na", ["no article-like URLs (/blog/..., /news/...) in the sample"], basis=basis)
 
-    # rendering: only a JavaScript mount point with next to no HTML text is a failure.
+    # rendering: only an EMPTY JavaScript mount point with next to no HTML text is a failure.
     # A short page that is fully in the HTML is thin content, not a rendering problem.
     shells, empty = [], []
     for pg in pages:
         verdict, why = probe._render_check(pg.parser, None)
         if verdict.startswith("CLIENT-RENDERED"):
             shells.append((pg, verdict, why))
-        elif verdict.startswith("NEARLY EMPTY") and pg.parser.body_words < 15:
+        elif verdict.startswith(("NEARLY EMPTY", "POSSIBLY CLIENT-RENDERED")):
             empty.append((pg, verdict, why))
     status = "fail" if shells else ("warn" if empty else "pass")
     F["server-rendered"] = Finding(status,
                                    [f"{pg.ref}: {v} -- {w}" for pg, v, w in (shells + empty)[:6]]
                                    or [f"all {len(pages)} page(s) carry their text in the HTML"],
                                    [pg.ref for pg, _, _ in (shells + empty)[:6]], basis=basis)
-    # fonts
+    # may search and AI answers quote the page?
+    blocked = [pg for pg in pages if pg.flags["nosnippet"]]
+    limited = [pg for pg in pages if not pg.flags["nosnippet"] and (pg.flags["noarchive"] or pg.flags["nocache"])]
+    if blocked:
+        F["snippet-eligible"] = Finding(
+            "fail" if home in blocked or len(blocked) / n > 0.25 else "warn",
+            [f"{pg.ref}: {probe.snippet_verdict(pg.flags)[1]}" for pg in blocked[:8]], [pg.ref for pg in blocked[:8]],
+            "nosnippet / max-snippet:0 removes the page from text snippets and from AI Overviews and AI Mode "
+            "sources. Deliberate for licensed content; otherwise remove it.", basis)
+    elif limited:
+        F["snippet-eligible"] = Finding("warn", [f"{pg.ref}: {probe.snippet_verdict(pg.flags)[1]}" for pg in limited[:8]],
+                                        [pg.ref for pg in limited[:8]],
+                                        "Bing reads noarchive/nocache as limits on Copilot's use of the page.", basis)
+    else:
+        F["snippet-eligible"] = Finding("pass", [f"no snippet restriction on {len(pages)} page(s)"], basis=basis)
+    # fonts and scripts
     gf = [pg for pg in live for lk in pg.parser.links
           if "stylesheet" in lk["rel"] and "fonts.googleapis.com" in lk["href"] and "display=" not in lk["href"]]
     if any("fonts.googleapis.com" in lk["href"] for pg in live for lk in pg.parser.links):
@@ -1786,9 +2341,17 @@ def eval_pages(pages, rendered, site_level=True):
                                     or ["Google Fonts links use display="], [pg.ref for pg in gf[:4]], basis=basis)
     else:
         F["font-display"] = Finding("na", ["no Google Fonts stylesheet links in the rendered pages"], basis=basis)
+    blocking = [(pg, pg.parser.blocking_scripts()) for pg in live if pg.parser.blocking_scripts()]
+    F["scripts-blocking"] = Finding("warn" if blocking else "pass",
+                                    [f"{pg.ref}: {len(srcs)} blocking script(s), e.g. {trunc(srcs[0], 60)}"
+                                     for pg, srcs in blocking[:8]] or ["no parser-blocking scripts in <head>"],
+                                    [pg.ref for pg, _ in blocking[:8]],
+                                    "A <script src> in <head> without async or defer stops HTML parsing until it "
+                                    "has downloaded and run." if blocking else "", basis)
 
     if not site_level or rendered is None:
         return F
+    F["links-internal"] = internal_links_finding(rendered, pages, basis)
     # site files
     if rendered.robots:
         F.update(robots_findings(rendered.robots[0], rendered.robots[1], basis))
@@ -1797,11 +2360,24 @@ def eval_pages(pages, rendered, site_level=True):
         for cid in ("robots-search-open", "ai-crawlers"):
             F[cid] = Finding("pass", ["no robots.txt: crawling is unrestricted by default"], basis=basis)
         F["robots-sitemap"] = Finding("fail", ["no robots.txt to carry a Sitemap: line"], basis=basis)
-        F["robots-syntax"] = Finding("na", ["no robots.txt"], basis=basis)
+        for cid in ("robots-syntax", "robots-groups"):
+            F[cid] = Finding("na", ["no robots.txt"], basis=basis)
+        if rendered.robots_error:
+            F["robots-search-open"] = Finding(
+                "fail", [f"/robots.txt answers HTTP {rendered.robots_error}"], ["server / CDN"],
+                "Google treats a failing robots.txt as \"crawl nothing\" until it recovers.", basis)
+    refused = edge_refusals(rendered.bots)
+    if refused and F.get("ai-crawlers") and F["ai-crawlers"].status == "pass":
+        F["ai-crawlers"] = Finding(
+            "warn", [f"{r['ua']} user agent: HTTP {r['status'] or 'no response'} while a browser gets 200"
+                     for r in refused], ["CDN / WAF bot settings"],
+            "robots.txt allows these crawlers but the edge refuses their user agent. Vendors verify crawlers "
+            "by IP, so confirm in the CDN's bot settings before treating it as a block.", basis)
     if rendered.sitemap:
         entries, where = rendered.sitemap
         F["sitemap-present"] = Finding("pass", [f"{where}: {len(entries)} URL(s)"], basis=basis)
         F["sitemap-lastmod"] = sitemap_lastmod_finding(entries, where, basis)
+        F["sitemap-urls"] = sitemap_urls_finding(rendered, basis)
         hosts = {urllib.parse.urlsplit(u).netloc for u, _ in entries}
         bad = [h for h in hosts if not good_site_url("https://" + h)]
         if bad:
@@ -1809,16 +2385,26 @@ def eval_pages(pages, rendered, site_level=True):
                                            "Sitemap <loc> values must be production URLs.", basis)
     elif rendered.sitemap is False:
         F["sitemap-present"] = Finding("fail", ["no sitemap.xml served"], basis=basis)
-        F["sitemap-lastmod"] = Finding("na", ["no sitemap"], basis=basis)
+        for cid in ("sitemap-lastmod", "sitemap-urls"):
+            F[cid] = Finding("na", ["no sitemap"], basis=basis)
     F["llms-txt"] = Finding("pass" if rendered.llms else "fail", [rendered.llms or "/llms.txt not served"], basis=basis)
     status, detail = rendered.not_found or (None, "")
-    if status in (404, 410):
-        F["not-found"] = Finding("pass", [detail], basis=basis)
-    elif status is None:
+    soft = [(path, st, ni) for path, st, ni in rendered.section_404 if st not in (404, 410)]
+    sections = "; ".join(f"{path} -> HTTP {st}{' + noindex' if ni else ''}" for path, st, ni in rendered.section_404)
+    if status is None:
         F["not-found"] = Finding("warn", [detail], basis=basis)
-    else:
+    elif status not in (404, 410):
         F["not-found"] = Finding("fail", [detail + " (soft 404)"], basis=basis,
                                  note="Unknown URLs answering 200 let crawlers index unlimited junk URLs.")
+    elif soft:
+        F["not-found"] = Finding(
+            "warn" if all(ni for _, _, ni in soft) else "fail", [detail, sections],
+            ["the route's loading state / data lookup"],
+            "A missing item inside a section answers a success status. With a noindex tag search engines "
+            "drop it, but every crawler still receives HTTP 200 for a page that does not exist.", basis)
+    else:
+        F["not-found"] = Finding("pass", [detail] + ([sections] if sections else []), basis=basis)
+    F["host-canonical"] = host_canonical_finding(rendered.hosts, basis)
     return F
 
 
@@ -1830,17 +2416,37 @@ def content_notes(pages):
     if thin:
         notes.append(f"{len(thin)} thin page(s) under 250 words: " +
                      ", ".join(f"{pg.ref} ({pg.parser.body_words}w)" for pg in thin[:6]))
-    band = []
-    for pg in live:
-        secs = pg.parser.section_word_counts()
-        if len(secs) >= 3 and sum(1 for w in secs if 120 <= w <= 180) / len(secs) < 0.3:
-            band.append(pg.ref)
-    if band:
-        notes.append(f"{len(band)} page(s) with few self-contained 120-180 word sections (AI-extraction band): "
-                     + ", ".join(band[:6]))
+    walls = [pg.ref for pg in live if any(w > 600 for w in pg.parser.section_word_counts())]
+    if walls:
+        notes.append(f"{len(walls)} page(s) with a section over 600 words under one heading -- hard to scan "
+                     "for readers and for passage retrieval: " + ", ".join(walls[:6]))
     no_h2 = [pg.ref for pg in live if pg.parser.body_words > 300 and not any(h[0] == 2 for h in pg.parser.headings)]
     if no_h2:
         notes.append(f"{len(no_h2)} long page(s) with no H2 structure: " + ", ".join(no_h2[:6]))
+    lazy = [pg.ref for pg in live if pg.parser.images and pg.parser.images[0]["loading"] == "lazy"]
+    if lazy:
+        notes.append(f"{len(lazy)} page(s) lazy-load their first image -- if it is the hero it delays LCP: "
+                     + ", ".join(lazy[:6]))
+    types = {}
+    for pg in live:
+        for node in pg.parser.jsonld_nodes():
+            for t in probe.node_types(node):
+                types.setdefault(t, set()).add(pg.ref)
+            if any(is_org_type(t) for t in probe.node_types(node)) and node.get("aggregateRating"):
+                types.setdefault("_self_rating", set()).add(pg.ref)
+    for t in ("FAQPage", "HowTo"):
+        if t in types:
+            notes.append(f"{t} markup on {len(types[t])} page(s): harmless, but Google shows no rich result for it "
+                         f"({'FAQ rich results ended in May 2026' if t == 'FAQPage' else 'HowTo rich results ended in 2023'}).")
+    if "_self_rating" in types:
+        notes.append("aggregateRating on the site's own Organization/LocalBusiness entity "
+                     f"({', '.join(sorted(types['_self_rating'])[:4])}): self-serving reviews are not eligible for "
+                     "star snippets, and ratings that are not visible on the page break Google's policy.")
+    nofollow = [pg.ref for pg in live if probe.link_stats(pg.parser, pg.url if is_url(pg.url) else
+                                                         "https://seo-scan.invalid" + pg.path)["nofollow"]]
+    if nofollow:
+        notes.append(f"{len(nofollow)} page(s) carry rel=nofollow links -- on internal links it wastes "
+                     "the link: " + ", ".join(nofollow[:6]))
     return notes
 
 
@@ -1869,6 +2475,8 @@ def assemble(source, rendered_f, stack):
                         if s.status == "pass" else s.note, "rendered")
         if cid == "next-image" and not stack.startswith("nextjs"):
             f = Finding("na", ["not a Next.js project"])
+        if cid == "host-canonical" and r is None:
+            f = Finding("na", ["measured on a live origin only (not a local server or build directory)"])
         if cid in ("base-url", "schema-escape") and stack == "none":
             f = Finding("na", ["no codebase to inspect -- the platform owns this"])
         out[cid] = f
@@ -1884,7 +2492,7 @@ def score_of(results, upgrade=()):
         status = f.status
         if status in ("warn", "fail") and klass in upgrade:
             status = "pass"
-        if status not in CREDIT:
+        if status not in CREDIT or not w:
             continue
         tot += w
         got += w * CREDIT[status]
@@ -1910,14 +2518,17 @@ def render_markdown(res):
     L.append(f"- After every **auto** + **input** fix: **{reach} / 10**")
     L.append(f"- After approved **review** items as well: **{full} / 10**")
     counts = res["counts"]
-    L.append(f"- Checks scored: {counts['scored']} of {len(CHECKS)} "
+    L.append(f"- Checks scored: {counts['scored']} of {counts['scorable']} "
              f"({counts['rendered']} from rendered HTML, {counts['source']} from source); "
-             f"{counts['unknown']} not verified, {counts['na']} not applicable\n")
+             f"{counts['unknown']} not verified, {counts['na']} not applicable, "
+             f"{counts['advisory']} advisory (reported, never scored)\n")
     L.append(md_table(["Category", "Score", "Pass", "Warn", "Fail"],
                       [[label, res["categories"].get(c) if res["categories"].get(c) is not None else "-",
-                        *[sum(1 for cid, f in res["checks"].items() if CHECKS[cid][0] == c and f["status"] == st)
+                        *[sum(1 for cid, f in res["checks"].items()
+                              if CHECKS[cid][0] == c and CHECKS[cid][2] and f["status"] == st)
                           for st in ("pass", "warn", "fail")]] for c, label in CATEGORIES]))
-    fixes = [(cid, f) for cid, f in res["checks"].items() if f["status"] in ("fail", "warn")]
+    fixes = [(cid, f) for cid, f in res["checks"].items() if f["status"] in ("fail", "warn") and CHECKS[cid][2]]
+    optional = [(cid, f) for cid, f in res["checks"].items() if f["status"] in ("fail", "warn") and not CHECKS[cid][2]]
     fixes.sort(key=lambda x: (["auto", "input", "review"].index(x[1]["class"]),
                               0 if x[1]["status"] == "fail" else 1, -CHECKS[x[0]][2]))
     L.append("\n## Fix plan\n")
@@ -1943,6 +2554,13 @@ def render_markdown(res):
         if notes:
             L.append("\n" + "\n".join(notes))
         L.append("")
+    if optional:
+        L.append(f"### Optional -- advisory, not scored ({len(optional)})\n")
+        L.append(md_table(["Check", "Requirement", "Evidence", "Where"],
+                          [[f"`{cid}`", CHECKS[cid][1], trunc("; ".join(f["evidence"][:2]), 120),
+                            trunc(", ".join(f["where"][:3]), 80) or "-"] for cid, f in optional]))
+        L.append("\nAdvisory checks cover practices with no measured effect (evidence-policy.md: Experimental). "
+                 "They never lower the score; `/seo-fix` applies one only when it is named in `approve=`.\n")
     L.append("Recipes for each check: `fix-playbook.md#<check-id>`.\n")
     passed = [cid for cid, f in res["checks"].items() if f["status"] == "pass"]
     L.append(f"## Passed ({len(passed)})\n")
@@ -1959,10 +2577,10 @@ def render_markdown(res):
         L.extend(info)
     if res.get("pages"):
         L.append(f"\n## Pages ({len(res['pages'])} rendered)\n")
-        L.append(md_table(["Page", "Title", "Desc", "H1", "Canonical", "JSON-LD", "Words"],
+        L.append(md_table(["Page", "Title", "Desc", "H1", "Canonical", "JSON-LD", "Words", "Flags"],
                           [[trunc(pg["ref"], 45), pg["title_len"], pg["desc_len"], pg["h1"],
                             trunc(pg["canonical"] or "MISSING", 45), trunc(", ".join(pg["types"]) or "-", 40),
-                            pg["words"]] for pg in res["pages"][:40]]))
+                            pg["words"], ", ".join(pg["flags"]) or "-"] for pg in res["pages"][:40]]))
         if len(res["pages"]) > 40:
             L.append(f"\n... {len(res['pages']) - 40} more (see --json)")
     if res.get("content_notes"):
@@ -2021,7 +2639,8 @@ def build_result(target, project, rendered):
     results = assemble(source, rendered_f, stack)
     if project:
         defaults = {"robots-present": project.pub_path("robots.txt"), "robots-sitemap": project.pub_path("robots.txt"),
-                    "robots-syntax": project.pub_path("robots.txt"), "sitemap-present": project.pub_path("sitemap.xml"),
+                    "robots-syntax": project.pub_path("robots.txt"), "robots-groups": project.pub_path("robots.txt"),
+                    "sitemap-present": project.pub_path("sitemap.xml"), "sitemap-urls": project.pub_path("sitemap.xml"),
                     "sitemap-lastmod": project.pub_path("sitemap.xml"), "llms-txt": project.pub_path("llms.txt"),
                     "not-found": project.pub_path("404.html") if project.stack in ("static", "vite", "cra")
                     else "404 page"}
@@ -2034,12 +2653,15 @@ def build_result(target, project, rendered):
     overall, cats = score_of(results)
     reach, _ = score_of(results, ("auto", "input"))
     full, _ = score_of(results, ("auto", "input", "review"))
+    scored = {cid: f for cid, f in results.items() if CHECKS[cid][2]}
     counts = {
-        "scored": sum(1 for f in results.values() if f.status in CREDIT),
-        "rendered": sum(1 for f in results.values() if f.status in CREDIT and f.basis == "rendered"),
-        "source": sum(1 for f in results.values() if f.status in CREDIT and f.basis == "source"),
-        "unknown": sum(1 for f in results.values() if f.status == "unknown"),
-        "na": sum(1 for f in results.values() if f.status == "na"),
+        "scorable": len(scored),
+        "scored": sum(1 for f in scored.values() if f.status in CREDIT),
+        "rendered": sum(1 for f in scored.values() if f.status in CREDIT and f.basis == "rendered"),
+        "source": sum(1 for f in scored.values() if f.status in CREDIT and f.basis == "source"),
+        "unknown": sum(1 for f in scored.values() if f.status == "unknown"),
+        "na": sum(1 for f in scored.values() if f.status == "na"),
+        "advisory": len(results) - len(scored),
     }
     evidence = []
     if rendered:
@@ -2052,11 +2674,14 @@ def build_result(target, project, rendered):
             if pg.status != 200:
                 continue
             types = sorted({t for ts, _ in pg.parser.jsonld()[0] for t in ts})
+            flags = [name for name, on in (("noindex", pg.noindex), ("nosnippet", pg.flags["nosnippet"]),
+                                           ("head-in-body", bool(pg.misplaced)),
+                                           ("redirected", pg.hops > 0)) if on]
             pages.append({"ref": pg.ref, "title": pg.parser.title, "title_len": len(pg.parser.title),
                           "desc_len": len(pg.parser.meta("description") or ""),
                           "h1": sum(1 for h in pg.parser.headings if h[0] == 1),
                           "canonical": pg.parser.link_href("canonical"), "types": types,
-                          "words": pg.parser.body_words, "noindex": pg.noindex})
+                          "words": pg.parser.body_words, "noindex": pg.noindex, "flags": flags})
     return {
         "target": target, "time": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
         "stack": stack, "stack_label": label,
@@ -2164,16 +2789,20 @@ def cmd_score(args):
             print("seo-scan: --serve needs --url (the address the server will answer on)", file=sys.stderr)
             return 6
         if args.url:
-            seeds = [pat for pat, _, _ in file_routes(project) if "[" not in pat]
+            routes = file_routes(project)
+            seeds = [pat for pat, _, _ in routes if "[" not in pat]
+            # the static prefix of each dynamic route: /blog/[slug] -> /blog
+            sections = list(dict.fromkeys(pat.split("/[")[0] for pat, _, _ in routes
+                                          if "[" in pat and pat.split("/[")[0]))
             if args.serve:
                 try:
                     with LocalServer(args.serve, args.url, project.root):
-                        rendered, rc, err = url_evidence(args.url, args.pages, args.timeout, seeds)
+                        rendered, rc, err = url_evidence(args.url, args.pages, args.timeout, seeds, sections)
                 except RuntimeError as exc:
                     print(f"**seo-scan: local server failed** -- {exc}", file=sys.stderr)
                     return 7
             else:
-                rendered, rc, err = url_evidence(args.url, args.pages, args.timeout, seeds)
+                rendered, rc, err = url_evidence(args.url, args.pages, args.timeout, seeds, sections)
             if rc:
                 print(f"**seo-scan: cannot fetch {args.url}** -- {err}", file=sys.stderr)
                 if rc == 3:

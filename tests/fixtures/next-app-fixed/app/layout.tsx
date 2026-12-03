@@ -1,14 +1,17 @@
 import type { Metadata } from 'next'
+import { BRAND, SITE_URL, openGraphDefaults } from '@/lib/site'
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://yourbrand.com'),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'YourBrand -- Scheduling Software for Clinics',
-    template: '%s | YourBrand',
+    template: `%s | ${BRAND}`,
   },
   description: 'Appointment scheduling for independent clinics: online booking, text reminders and a waitlist that refills cancelled slots.',
-  openGraph: { type: 'website', siteName: 'YourBrand', url: './' },
+  // No title or description here: each page's own values fill og:title and og:description.
+  openGraph: { ...openGraphDefaults, type: 'website', url: './' },
   twitter: { card: 'summary_large_image' },
+  // './' resolves to each route's own URL. '/' would make every page canonical to the homepage.
   alternates: { canonical: './' },
 }
 

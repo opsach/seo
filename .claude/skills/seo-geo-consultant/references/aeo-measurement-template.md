@@ -1,88 +1,109 @@
 # AEO Measurement Template (Quarterly)
 
-Use this template to measure Answer Engine Optimization (AEO) progress consistently across major AI answer platforms.
+How to measure whether a brand is shown, mentioned and cited in AI answers — and how
+to tie changes to actions. Doctrine and sources: `geo-optimization.md` (§12 for the
+reporting products, §14 for sources). Facts dated **December 2026**.
 
-## 1) Query Set Definition
+Order of trust: **first-party reports → analytics and logs → prompt sampling.** Start
+with what the platforms measure about the client's own site; sample prompts for what
+they do not report.
 
-Track 20-30 prompts split across intent categories:
+## 1) First-party sources (set these up first)
 
-- **Informational** (e.g., "What is [category]?")
-- **Commercial investigation** (e.g., "Best [category] tool for [audience]")
-- **Comparison** (e.g., "[Your product] vs [Competitor]")
-- **Use-case/problem solving** (e.g., "How do I [task]?")
+| Source | Reports | Baseline to record |
+|---|---|---|
+| Google Search Console → Search generative AI performance | Impressions in AI Overviews and AI Mode by page, country, device, date (no clicks; data from 18 May 2026) | Impressions per month; top 20 pages |
+| Bing Webmaster Tools → AI Performance | Citations in Copilot and Bing AI answers, grounding queries, cited pages, citation share (no clicks) | Citations per month; top grounding queries; top cited pages |
+| Analytics | Sessions and conversions from `chatgpt.com`, `perplexity.ai`, `copilot.microsoft.com`, `gemini.google.com`, `claude.ai` (create one channel group for them) | Sessions and conversions per month, per source |
+| Server / CDN logs | Requests by AI crawler user agent, and the status each gets | Requests per crawler; share of non-200 responses |
+| Search Console → Performance, branded queries | Demand for the brand itself | Branded impressions and clicks per month |
 
-For each prompt, store:
+A site with none of these has no measurement. Setting them up is finding number one.
+
+## 2) Prompt set
+
+Track 20–30 prompts the ideal customer would actually type, split across intent:
+
+- **Category** — "What is [category]?", "How does [category] work?"
+- **Commercial** — "Best [category] for [audience]", "[category] under [budget]"
+- **Comparison** — "[Brand] vs [competitor]", "[competitor] alternatives"
+- **Problem** — "How do I [task the product solves]?"
+- **Brand** — "Is [Brand] any good?", "[Brand] pricing"
+- **Local** (local businesses) — "best [service] near [area]", "[Brand] opening hours"
+
+Take the wording from sales calls, support tickets and Search Console queries — not
+from what the client wishes people asked. For each prompt store:
 
 | Field | Description |
 |---|---|
-| Prompt ID | Stable unique identifier |
-| Prompt text | Exact user-facing phrasing |
-| Intent type | Informational / Commercial / Comparison / Use-case |
+| Prompt ID | Stable identifier |
+| Prompt text | Exact phrasing |
+| Intent | Category / Commercial / Comparison / Problem / Brand / Local |
 | Priority | P1 / P2 / P3 |
-| Owning page | URL expected to satisfy the prompt |
+| Owning page | The URL that should answer it (or NEW) |
 
----
+Keep the set fixed for at least two quarters; changing prompts breaks the trend.
 
-## 2) Platform Runs
+## 3) Sampling protocol
 
-Run each prompt on:
+AI answers vary between runs, accounts, locations and days. A single run is an
+anecdote.
 
-- ChatGPT Search
-- Perplexity
-- Google AI Overviews
+- **Engines:** Google AI Overviews, Google AI Mode, ChatGPT (with search), Perplexity,
+  Copilot. Add Gemini and Claude when the client's audience uses them.
+- **Runs:** each prompt at least 3 times per engine, in a fresh logged-out session or
+  a clean account, in the client's market and language.
+- **Record every run:**
 
-Record outcomes:
+| Date | Engine | Prompt ID | Run | Answer shown? | Brand mentioned? | Brand cited (linked)? | Position among brands | Competitors named | Cited URLs | Details correct? |
+|---|---|---|---|---|---|---|---|---|---|---|
 
-| Date | Platform | Prompt ID | Brand mentioned? | Brand cited? | Rank/order in answer | Competitors cited | Citation URL(s) |
-|---|---|---|---|---|---|---|---|
+- "Details correct?" matters most for local and pricing prompts: a wrong phone
+  number or price is a finding in itself.
+- A tool or data connector can run the sampling; the same fields apply, and the
+  tool's own "visibility score" is a vendor metric — report the underlying counts.
 
----
+## 4) Metrics
 
-## 3) Core Metrics
+| Metric | Definition |
+|---|---|
+| **Mention rate** (Share of Model) | Runs where the brand is named ÷ all runs. By engine and overall |
+| **Citation rate** | Runs with at least one link to the client's domain ÷ all runs |
+| **Competitor share** | The same two rates for each of 3–5 competitors, from the same runs |
+| **Accuracy rate** | Runs that mention the brand with correct details ÷ runs that mention it |
+| **Cited sources** | Which domains are cited most for the prompt set — the client's own pages, or third parties (`authority-offsite.md`) |
+| **AI impressions / citations** | From Search Console and Bing (§1) |
+| **AI-referred sessions and conversions** | From analytics (§1) |
 
-### Share of Model (SoM)
+Report rates with their sample size ("mentioned in 14 of 90 runs"), never as a bare
+percentage, and never extrapolate a rate to "share of the market".
 
-`SoM = (Prompts where your brand is mentioned) / (Total prompts)`
+## 5) Action mapping
 
-Track by platform and overall.
+Every quarter, map what changed to what to do:
 
-### Citation Rate
-
-`Citation Rate = (Prompts with at least one direct citation to your domain) / (Total prompts)`
-
-### Competitor Overlap
-
-- Which competitors appear most often when you do not?
-- Which domains are cited repeatedly for your target prompts?
-
-### Freshness Sensitivity
-
-Record whether cited pages were updated within the last 90 days.
-
----
-
-## 4) Action Mapping
-
-Every quarter, map metric deltas to specific actions:
-
-| Observation | Root cause hypothesis | Action | Owner | Deadline |
+| Observation | Likely cause | Action | Owner | Deadline |
 |---|---|---|---|---|
-| Low citation rate on comparison prompts | Missing comparison landing pages | Publish 3 comparison pages with schema + tables | Content | YYYY-MM-DD |
-| Mentioned but not cited | Weak structured data / missing canonical clarity | Improve JSON-LD + canonical + source references | SEO/Eng | YYYY-MM-DD |
+| Mentioned but never cited | The engines know the brand from third parties; the site's own pages are not the best source | Publish the page that answers the prompt directly; check it is indexable and quotable (`snippet-eligible`) | Content / Eng | YYYY-MM-DD |
+| Competitors cited through review and comparison sites | Off-site presence gap | Listings, reviews, inclusion in the pages that rank (`authority-offsite.md`) | Marketing | YYYY-MM-DD |
+| Wrong details in answers | Inconsistent listings or stale pages | Fix the source the engine cites; align listings (`local-seo.md`) | Marketing | YYYY-MM-DD |
+| AI crawlers get 403s in the logs | CDN bot rule | Allow the search and user fetchers at the edge | Eng | YYYY-MM-DD |
+| Impressions in Google's report, no AI-referred sessions | Shown but not clicked — normal for AI Overviews | Track conversions and branded search instead of sessions | Analytics | YYYY-MM-DD |
 
----
+A change in a rate is a hypothesis about cause, not proof. One quarter is rarely
+enough to separate an action's effect from the engines changing.
 
-## 5) Confidence Tiers for Recommendations
+## 6) Confidence tiers
 
-Tag every recommendation in your roadmap:
+Tag every recommendation in the plan (`evidence-policy.md`):
 
-- **Standards-based**: Backed by established technical SEO standards and search documentation
-- **Widely observed**: Repeatedly observed in field studies and operator reports but not formally guaranteed
-- **Experimental**: Emerging tactic; monitor and validate before scaling
+- **Standards-based** — crawl access, indexability, snippet eligibility, setting up
+  the first-party reports
+- **Widely observed** — off-site mentions and reviews, answer-first content, freshness
+- **Experimental** — anything promising a citation outcome from a specific tactic
 
-Use this to avoid overcommitting to unproven GEO tactics.
-## 6) Governance Links
+## 7) Governance
 
-- Confidence/evidence standards: `references/evidence-policy.md`
-- Standard final output format: `references/audit-report-template.md`
-
+- Evidence standards: `evidence-policy.md`
+- Report format: `audit-report-template.md`
+- Where the data lives: `seo-data/` (`owned-data-guide.md`)
