@@ -1,10 +1,11 @@
 ---
-description: Run a full SEO/GEO audit of the current codebase, or a URL-only live audit
+description: Run a full SEO/GEO audit of the current codebase, or a URL-only live audit, in one session
 argument-hint: "[URL or path -- omit to audit the current project]"
 allowed-tools: Read, Glob, Grep, WebFetch, Bash(python3 *seo-scan.py *), Bash(python3 *seo-probe.py *)
 ---
 
-Run a full SEO/GEO audit using the seo-geo-consultant skill.
+Run a full SEO/GEO audit using the seo-geo-consultant skill, in this session (no
+subagents — for the multi-department version use `/seo-pipeline`).
 
 Target: $ARGUMENTS
 
@@ -18,9 +19,9 @@ refused.
 
 - **An absolute path, or `.claude`** (relative to the project root, where every Bash
   call starts): run the tools as `python3 <root>/scripts/seo-scan.py …` and
-  `python3 <root>/scripts/seo-probe.py …`. Both are pre-approved, so do not `ls` the
-  directory first. For the Read tool, make a relative root absolute with the
-  project's path.
+  `python3 <root>/scripts/seo-probe.py …`. The plugin's commands pre-approve both, so
+  do not `ls` the directory first. For the Read tool, make a relative root absolute
+  with the project's path.
 - **Still the unexpanded placeholder** (a dollar sign and braces -- the files were
   copied by hand, not by the installer): run this once; Claude Code asks to approve
   it, because it reads environment variables:
@@ -43,36 +44,67 @@ Write the path out literally in every command -- shell variables do not survive
 between tool calls, and a literal path is what the pre-approved
 `python3 *seo-scan.py *` rule matches. `PLUGIN FILES NOT FOUND` means stop and report
 it; never work from memory instead.
+
+**One plain command per Bash call.** No `cd` (a relative root resolves only from the
+project root), no shell variables, loops, heredocs or generated scripts, and never
+pipe the scanner or the probe through `head`, `grep` or `sed`: their output is sized
+to be read whole, and a wrapped command falls outside the pre-approval, so an
+unattended run refuses it. Read files with the Read tool. To list or search files,
+use the search tools this session lists, or one plain `ls`, `find <dir> -type f` or
+`grep -rn <text> <dir>` per call -- no wildcards, no `-exec`.
 <!-- toolkit:end -->
 
-- **URL, or no code access:** follow the Live Site Audit workflow in
-  `<REFERENCES>/live-site-audit.md`. **Preflight before anything else** --
-  `python3 <PROBE> preflight <origin>`. Exit 3 means the environment's network
-  policy blocked the request: report that and stop rather than auditing from memory.
-  Then collect the evidence pack with `python3 <PROBE> site <origin> -n 5` and the
-  scorecard with `python3 <SCAN> score <origin>`.
-- **Codebase:** start from measurements, then read.
-  1. `python3 <SCAN> detect <target>` -- stack, render recipe, SEO surface map, facts.
+## 1. Measure
+
+- **URL, or no code access:** follow `<REFERENCES>/live-site-audit.md`.
+  1. **Preflight before anything else** — `python3 <PROBE> preflight <origin>`. Exit 3
+     means the environment's network policy blocked the request: report that and stop
+     rather than auditing from memory.
+  2. `python3 <PROBE> site <origin> -n 5` — the evidence pack, including the
+     per-crawler matrix.
+  3. `python3 <SCAN> score <origin>` — the scorecard and fix plan.
+- **Codebase:**
+  1. `python3 <SCAN> detect <target>` — stack, render recipe, SEO surfaces, facts.
   2. Score from rendered output when the project is already built or builds cleanly
      (`--html <outdir>` or `--serve "<start cmd>" --url http://localhost:<port>`, as
-     `detect` prints); otherwise `python3 <SCAN> score <target>` from source, and say so.
-  3. Work through `<REFERENCES>/audit-checklist.md` for everything the scanner
-     cannot judge -- content quality, intent match, internal linking, E-E-A-T,
-     schema appropriateness, migrations -- reading the relevant files for each area.
+     `detect` prints); otherwise `python3 <SCAN> score <target>` from source, and say
+     so.
 
-Rules for the deliverable:
-1. Format the final report with `<REFERENCES>/audit-report-template.md` exactly --
-   executive summary with scores, severity + priority matrix (Impact/Effort),
-   findings by domain, 30/60/90-day plan, measurement plan. Use the scanner's
-   overall and category scores as the measured technical score, and say which
-   evidence mode produced them.
+## 2. Judge what the tools cannot
+
+Work through `<REFERENCES>/audit-checklist.md` section by section, using its
+ownership table as the outline. Items tagged `[scan: …]` are already measured — take
+the scorecard's verdict and evidence. Spend your reading on the untagged items:
+
+- **On-page and content** — does each key page answer the query it targets; titles
+  and descriptions worth clicking; internal linking.
+- **Structured data** — right types for the page, values that match what the page
+  shows, nobody counting on retired rich results (`schema-templates.md` §1).
+- **Performance** — the likely LCP element and what delays it; field data if any.
+- **AI search** — crawler access and permission to quote (measured), then whether the
+  key pages are quotable (`geo-optimization.md` §3).
+- **Authority & off-site** — the outside-view procedure in `authority-offsite.md` §3,
+  search-based. Without a backlink export, say that link findings need one.
+- **Local** — only for a business with premises or a service area: `local-seo.md` §3.
+- **Conditional sections** — e-commerce, international, UGC, migrations — only when
+  they apply.
+
+## 3. Report
+
+1. Format the report with `<REFERENCES>/audit-report-template.md` exactly. The
+   **technical score** is the scanner's number, quoted with the evidence mode that
+   produced it; the per-area scores are your judgement and are labelled as such.
 2. Tag every recommendation with a confidence tier and follow
-   `<REFERENCES>/evidence-policy.md` for any numeric claim.
+   `<REFERENCES>/evidence-policy.md` for any numeric or platform claim (source and
+   date).
 3. Cite the file path (or URL) and the specific observed value for every finding.
-   Never cite WebFetch output for a meta-tag, schema, or status-code finding -- it
+   Never cite WebFetch output for a meta-tag, schema or status-code finding — it
    summarises pages into markdown and drops exactly those signals.
-4. Anything you could not read or fetch goes in "Could Not Verify" with the reason.
-   A missing finding is recoverable; an invented one is not.
-5. Finish by offering `/seo-fix` (prefixed `/seo-geo-consultant:` after a plugin
-   install) -- it applies every `auto` fix, asks once for missing facts and
+4. Anything you could not read or fetch goes in "Could Not Verify" with the reason —
+   including what only the owner can see (Search Console settings, manual actions,
+   CDN bot rules). A missing finding is recoverable; an invented one is not.
+5. Never present an Experimental practice (`llms.txt`, "AI schema", content
+   chunking) as a fix, and never promise a ranking or a citation.
+6. Finish by offering `/seo-fix` (prefixed `/seo-geo-consultant:` after a plugin
+   install) — it applies every `auto` fix, asks once for missing facts and
    approvals, and re-scores to prove the result.

@@ -86,6 +86,7 @@ def main():
         "h1": "fail", "img-alt": "fail", "html-lang": "fail", "viewport": "fail",
         "canonical": "fail", "font-display": "warn", "server-rendered": "pass",
         "links-internal": "fail", "snippet-eligible": "fail", "scripts-blocking": "warn",
+        "img-dimensions": "fail",
         "robots-groups": "pass", "meta-in-head": "pass", "sitemap-urls": "na", "hreflang": "na",
         "host-canonical": "na",
     })
@@ -94,6 +95,8 @@ def main():
        "blocking search engines is a review item, never an auto fix")
     ok(any("prices.html" in e for e in res["checks"]["links-internal"]["evidence"]),
        "the broken link is named with the page that carries it")
+    ok(res["checks"]["links-internal"]["class"] == "review",
+       "repairing links changes what visitors see: a review item, never an auto fix")
     ok(res["checks"]["llms-txt"]["status"] == "fail" and res["checks"]["llms-txt"]["weight"] == 0,
        "a missing llms.txt is reported but advisory (weight 0)")
 
@@ -109,6 +112,7 @@ def main():
         "hreflang": "fail",             # invalid code + a version that does not link back
         "canonical": "fail",            # two conflicting canonicals on one page
         "title": "fail",                # two different <title> tags on one page
+        "og-image": "fail",             # the tag is present, the image file is not
         "noindex-sitewide": "pass", "schema-article": "pass", "h1": "pass", "scripts-blocking": "pass",
     })
     ev = lambda cid: " ".join(res["checks"][cid]["evidence"])
@@ -116,6 +120,8 @@ def main():
        "robots-groups names the crawler that lost the rules, not the group that repeats them", ev("robots-groups"))
     ok("old/" in ev("sitemap-urls") and "gone/" in ev("sitemap-urls"), "sitemap-urls names both bad entries", ev("sitemap-urls"))
     ok("en_GB" in ev("hreflang") and "does not link back" in ev("hreflang"), "hreflang reports the code and the missing return link")
+    ok("img/og.png is not in the build output" in ev("og-image"),
+       "an og:image that points at a missing file fails, with the file named", ev("og-image"))
     ok(res["checks"]["robots-groups"]["class"] == "review" and res["checks"]["snippet-eligible"]["class"] == "review",
        "robots rules and snippet controls are review items")
     ok(not any(pg["ref"].startswith("old/") and not pg["noindex"] for pg in res["pages"]),
@@ -185,6 +191,7 @@ def main():
         "not-found": "warn",         # /blog/<missing> answers 200 + noindex
         "host-canonical": "na",      # a local server has no host variants
         "canonical": "pass", "robots-groups": "pass", "snippet-eligible": "pass",
+        "og-image": "pass",          # named on the production host, fetched from the server under test
     })
     ev = lambda cid: " ".join(res["checks"][cid]["evidence"])
     ok("/blog/streamed" in ev("meta-in-head") and "/blog/hello" not in ev("meta-in-head"),
@@ -193,6 +200,7 @@ def main():
     ok("/old-page" in ev("sitemap-urls") and "redirects" in ev("sitemap-urls"), "a redirecting sitemap URL is named")
     ok("/dead-link" in ev("links-internal") and "404" in ev("links-internal"), "a broken link is named with its status")
     ok("200 + noindex" in ev("not-found"), "a section that answers 200 for a missing item is measured", ev("not-found"))
+    ok("HTTP 200, image/png" in ev("og-image"), "the share image is loaded, not just declared", ev("og-image"))
     with socket.socket() as s:
         ok(s.connect_ex(("127.0.0.1", port)) != 0, "--serve stopped the ua-site server")
 
@@ -339,6 +347,18 @@ def main():
     f = scan.sitemap_urls_finding(r, "rendered")
     ok(f.status == "fail" and "another host" in f.evidence[0] and len(f.evidence) == 1,
        "a sitemap entry on another host is reported as such, never matched to this site by its path", str(f.evidence))
+    share = scan.PageData("/", "/", 200, P.parse_html(
+        '<html lang="en"><head><title>A perfectly ordinary title</title>'
+        '<meta property="og:image" content="https://a.com/og.png"></head><body><h1>x</h1></body></html>'), {})
+    def og(state):
+        r = scan.Rendered("url:https://a.com")
+        r.pages, r.robots, r.sitemap, r.llms, r.not_found, r.og_image = [share], False, False, False, (404, ""), state
+        return scan.eval_pages(r.pages, r)["og-image"]
+    ok(og(("https://a.com/og.png", False, "HTTP 404")).status == "fail"
+       and og(("https://a.com/og.png", False, "HTTP 200 but Content-Type is text/html, not an image")).status == "fail"
+       and og(("https://a.com/og.png", True, "HTTP 200, image/png")).status == "pass"
+       and og(None).status == "pass",
+       "og-image: a 404 or an HTML answer fails, a loaded image passes, an unverified one is not a finding")
     overall, _ = scan.score_of({"title": scan.Finding("pass"), "llms-txt": scan.Finding("fail")})
     ok(overall == 10.0, "an advisory check never lowers the score", str(overall))
 

@@ -1,7 +1,7 @@
 {
   "name": "seo-geo-consultant",
-  "description": "Senior SEO and GEO (Generative Engine Optimization) consultant. Audits, scores, fixes, and verifies technical SEO, structured data, content metadata, and AI search visibility for web applications -- /seo-fix takes a codebase toward 10/10 and proves it with a before/after re-score.",
-  "version": "1.6.0",
+  "description": "Senior SEO and GEO (Generative Engine Optimization) consultant. Measures a site with deterministic tools, fixes what the code allows and proves it with a before/after score (/seo-fix), and audits technical SEO, structured data, content, local SEO, off-site authority and AI search visibility with a 12-department agent pipeline.",
+  "version": "2.0.0",
   "author": {
     "name": "opsach"
   },
@@ -16,7 +16,7 @@
     "ai-search",
     "nextjs",
     "site-audit",
-    "llms-txt",
+    "local-seo",
     "seo-fix",
     "seo-score"
   ]

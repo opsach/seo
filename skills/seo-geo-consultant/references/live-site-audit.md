@@ -24,9 +24,9 @@ refused.
 
 - **An absolute path, or `.claude`** (relative to the project root, where every Bash
   call starts): run the tools as `python3 <root>/scripts/seo-scan.py …` and
-  `python3 <root>/scripts/seo-probe.py …`. Both are pre-approved, so do not `ls` the
-  directory first. For the Read tool, make a relative root absolute with the
-  project's path.
+  `python3 <root>/scripts/seo-probe.py …`. The plugin's commands pre-approve both, so
+  do not `ls` the directory first. For the Read tool, make a relative root absolute
+  with the project's path.
 - **Still the unexpanded placeholder** (a dollar sign and braces -- the files were
   copied by hand, not by the installer): run this once; Claude Code asks to approve
   it, because it reads environment variables:
@@ -49,6 +49,14 @@ Write the path out literally in every command -- shell variables do not survive
 between tool calls, and a literal path is what the pre-approved
 `python3 *seo-scan.py *` rule matches. `PLUGIN FILES NOT FOUND` means stop and report
 it; never work from memory instead.
+
+**One plain command per Bash call.** No `cd` (a relative root resolves only from the
+project root), no shell variables, loops, heredocs or generated scripts, and never
+pipe the scanner or the probe through `head`, `grep` or `sed`: their output is sized
+to be read whole, and a wrapped command falls outside the pre-approval, so an
+unattended run refuses it. Read files with the Read tool. To list or search files,
+use the search tools this session lists, or one plain `ls`, `find <dir> -type f` or
+`grep -rn <text> <dir>` per call -- no wildcards, no `-exec`.
 <!-- toolkit:end -->
 
 Then preflight, with the `<PROBE>` path written out literally:
@@ -61,8 +69,8 @@ python3 /abs/path/to/seo-probe.py preflight https://example.com
 |---|---|---|
 | 0 | Fetching works | Continue to step 1 |
 | 3 | **Blocked by network policy** -- the egress proxy refused the tunnel | **Stop.** Report the blocked host and the remediation the probe prints. Do not retry, do not switch to WebFetch, do not infer findings |
-| 4 | **Blocked by the site** -- bot protection returned 403/429 | Report it as a finding (AI crawlers are refused the same way). Never try to defeat the protection |
-| 5 | Unreachable -- DNS, TLS, or timeout | Report the exact error; confirm the domain with the client |
+| 4 | **Blocked by the site** -- bot protection returned 403/429, or the site asks for credentials (401) | Report it as a finding (AI crawlers are refused the same way; a 401 usually means a staging site). Never try to defeat the protection |
+| 5 | Unreachable or failing -- DNS, TLS, timeout, a 5xx, or a body that could not be decoded | Report the exact error; confirm the domain with the client. A 5xx is an outage, not a site to audit |
 
 ### Exit 3 in detail: sandboxed environments
 
@@ -89,42 +97,59 @@ about the brand.
 
 ## 1) Collect the evidence pack
 
-One command covers preflight, canonicalisation, robots, sitemap, llms.txt, and a
-representative page sample -- roughly 12 requests total:
+One command covers preflight, canonicalisation, robots, the crawler matrix, the
+sitemap, and a representative page sample -- roughly 25 requests total:
 
 ```bash
 python3 /abs/path/to/seo-probe.py site https://example.com -n 5
+```
+
+Then the scorecard, which turns the same evidence into checks with a fix plan
+(a further 30-50 requests: the pages, their link targets, the host variants):
+
+```bash
+python3 /abs/path/to/seo-scan.py score https://example.com -n 15
 ```
 
 Run the pieces individually when you only need one domain:
 
 ```bash
 seo-probe.py redirects example.com      # http/https x www/apex matrix + soft-404 probe
-seo-probe.py robots  https://example.com # per-crawler ALLOWED/BLOCKED with line numbers
-seo-probe.py sitemap https://example.com # URL count, lastmod honesty, path groups
+seo-probe.py robots  https://example.com # per-crawler verdicts with line numbers, dropped rules, content signals
+seo-probe.py bots    https://example.com/pricing        # one URL as 8 crawlers: edge blocks, cloaking, head tags
+seo-probe.py sitemap https://example.com # URL count, lastmod honesty, stray hosts, path groups
 seo-probe.py page    https://example.com/pricing        # full SEO fact table
 seo-probe.py page    https://example.com/pricing --json # same, machine-readable
 ```
 
+**`bots` answers what robots.txt cannot.** It fetches one URL as a browser, Googlebot,
+Bingbot, GPTBot, OAI-SearchBot, ClaudeBot and PerplexityBot and reports any user agent
+that is refused, served different content, or sent its head tags in `<body>`. Vendors
+verify their crawlers by IP range, so a refusal of the probe's request is a lead to
+confirm in the CDN's bot settings; a pass is real.
+
 Useful flags:
 
-- `--ua googlebot` -- re-probe as Googlebot. A different response for Googlebot than
-  for a generic agent is cloaking or bot-gating; both are findings.
-- `--ua gptbot` -- check whether AI crawlers are served differently at the edge, which
-  robots.txt alone will not reveal.
+- `--ua NAME` -- re-probe a single page as one crawler (`googlebot`, `bingbot`,
+  `gptbot`, `oai-searchbot`, `claudebot`, `perplexity`, `browser`).
 - `--out DIR` -- save the raw HTML so you can grep it for anything the probe does not
   summarise.
 - `-n N` -- how many sitemap URLs to sample (default 5, max 25).
 
 ### What the probe measures per page
 
-Status and full redirect chain, TTFB, HTML bytes, `title` (+ length), meta
-description (+ length), canonical, meta robots, `X-Robots-Tag`, `html lang`, H1 count
-and full heading outline, body word count, share of sections in the 120-180 word AI
-extraction band, JSON-LD `@type`s and parse errors with positions, `og:`/`twitter:`
-coverage, hreflang alternates, image alt gaps, script weight, compression, cache
-headers, CDN cache status -- and a **rendering verdict**: is the primary content in
-the raw HTML, or is the body an empty SPA mount point?
+Status and full redirect chain, TTFB of the document hop, HTML bytes, `title` and
+meta description (+ lengths), the canonical and whether it points at the page itself,
+every robots signal merged (all robots metas, bot-specific metas, each `X-Robots-Tag`
+line -- `none` counts as noindex), **snippet and AI-answer eligibility** (`nosnippet`,
+`max-snippet`, `noarchive`), **head tags delivered outside `<head>`**, duplicate
+titles and conflicting canonicals, `html lang`, H1 count and heading outline, body
+word count, section lengths, JSON-LD `@type`s and parse errors with positions,
+`og:`/`twitter:` coverage, hreflang alternates and their errors, image alt gaps,
+whether the first image is lazy-loaded, internal / external / uncrawlable links,
+render-blocking scripts, compression, cache headers, CDN cache status -- and a
+**rendering verdict**: is the primary content in the raw HTML, or is the body an
+empty SPA mount point?
 
 That rendering verdict is usually the single most valuable line in a URL-only audit.
 Client-only rendering is a Critical finding for both SEO and GEO: search crawlers
@@ -156,30 +181,36 @@ The probe measures; you interpret. After the evidence pack, review by hand:
   description earn a click, or just repeat the title?
 - **Search intent match** -- does the page answer what someone searching that query
   actually wants?
-- **Content structure for AI** -- are sections self-contained? Does each open with
-  the answer in the first 40-60 words? (The probe reports the word-count distribution;
-  you judge whether the sections stand alone.)
+- **Content structure** -- does each section open with the answer and make sense on
+  its own? (The probe reports section lengths; there is no target length -- you judge
+  whether a reader could quote the section.)
 - **E-E-A-T signals** -- named, credentialed authors; visible "last updated" dates;
   cited sources; original data.
 - **Schema correctness beyond parsing** -- the probe proves the JSON-LD parses and
-  reports its types. You check whether the types are *right* for the page and whether
-  required properties are present (`schema-templates.md`).
+  reports its types. You check whether the types are *right* for the page, whether
+  the values match what the page shows, and whether anyone is counting on a retired
+  rich result (`schema-templates.md` §1).
+- **Controls nobody can see from outside** -- the Search Console *Search generative
+  AI* opt-out, manual actions, a CDN's bot settings. Ask the owner; list them under
+  Could Not Verify until answered.
 
 ---
 
-## 4) Off-site GEO spot-check
+## 4) Off-site spot-check
 
-Search-based, so it works even when direct fetching is blocked:
+Search-based, so it works even when direct fetching is blocked. The procedure is
+`authority-offsite.md` §3 (and `local-seo.md` §3 for a local business); without a
+backlink export it runs in its outside-view mode:
 
-- SaaS: G2, Capterra, ProductHunt, AlternativeTo listings; Reddit and Hacker News
-  mentions; comparison articles that rank for "[brand] vs [competitor]".
-- Local: Google Business Profile completeness, Yelp, industry directories, NAP
-  consistency across them.
-- Both: does the brand appear in the "best X for Y" listicles that AI assistants
-  summarise when answering category questions?
+- Search the brand name: what ranks, and is it accurate?
+- Review and directory profiles in the category: present, recent, answered?
+- Is the brand on the comparison and "best of" pages that rank for category queries?
+- Local: is name, address and phone consistent across the main listings?
 
-Only ~11% of domains overlap between ChatGPT and Perplexity citations -- what third
-parties say about a brand matters as much as its own site.
+AI answers are assembled largely from third-party pages -- in one large study only
+about one cited URL in eight ranked in Google's top 10 for the prompt as typed
+[Widely observed -- `geo-optimization.md` S9] -- so what others publish about a brand
+is part of the audit, not an extra.
 
 ---
 
@@ -190,8 +221,9 @@ Use `audit-report-template.md`. Additional rules for URL-only audits:
 - Add a **"Not verifiable without code access"** list -- exact rendering strategy,
   redirect configuration, image pipeline, middleware, server config. Never guess these.
 - Every finding cites the URL, the observed value, and the date of the check.
-- State the sample: "5 of 412 sitemap URLs probed on 2026-07-25" is honest;
-  "site-wide" is not, unless you probed site-wide.
+- State the sample: "5 of 412 sitemap URLs probed on 2026-12-01" is honest;
+  "site-wide" is not, unless you probed site-wide. When the probe says a sitemap
+  count is a lower bound (a large sitemap index is sampled), repeat that.
 - Pitch framing: lead with the three highest-impact fixes and estimate effort
   assuming no codebase familiarity.
 
@@ -199,7 +231,8 @@ Use `audit-report-template.md`. Additional rules for URL-only audits:
 
 ## Limits
 
-- Keep to ~10-15 requests per site, and fewer for competitors. `site -n 5` is one pass.
+- Budget: one `site -n 5` pass (about 25 requests) plus one `score` pass per client
+  site; a single `site -n 3` pass per competitor. Do not loop.
 - Never attempt to bypass bot protection (Cloudflare challenges, CAPTCHAs, rate
   limits). If the site blocks you, that is the finding.
 - Field data (CrUX) exists only for sites with enough traffic. Say so when it is

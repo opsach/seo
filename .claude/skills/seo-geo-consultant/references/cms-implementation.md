@@ -16,10 +16,16 @@ implement* fixes on each platform and the platform-specific traps to check.
   is live and that it's the one referenced in robots.txt.
 - **robots.txt is virtual** by default. Edit it via the SEO plugin's file editor
   or place a physical `robots.txt` in the web root (physical overrides virtual).
-  Add the AI crawler allowances from `geo-optimization.md` there.
-- **llms.txt**: upload as a static file to the web root via hosting file manager
-  or FTP; plugins also exist. Verify it serves at `/llms.txt` with `text/plain`
-  or `text/markdown`.
+  No AI-specific rules are needed: the default `User-agent: *` group already admits
+  AI crawlers. If the file names individual crawlers, check that each named group
+  repeats the `Disallow` lines -- a named group replaces `*` for that crawler
+  (`geo-optimization.md` §6).
+- **Settings -> Reading -> "Discourage search engines from indexing this site"**
+  must be off in production. It is the classic leftover from staging and noindexes
+  the whole site.
+- **llms.txt** is optional and has no measured effect on search or AI visibility
+  (`geo-optimization.md` §9). Several SEO plugins now generate one; leave it if
+  it exists, do not sell it as a fix.
 
 ### WordPress-Specific Audit Traps
 - **Thin archive pages** -- tag, date, and author archives generate hundreds of
@@ -34,10 +40,17 @@ implement* fixes on each platform and the platform-specific traps to check.
   wreck LCP/INP. Audit with PageSpeed; caching plugin (WP Rocket or equivalent)
   + image optimization (WebP conversion) are the standard first moves.
 - **Schema**: SEO plugins output basic Organization/Article/BreadcrumbList
-  JSON-LD automatically. For anything beyond that (FAQPage, LocalBusiness,
-  Product), add custom JSON-LD via the theme (`wp_head` hook) or a snippets
-  plugin -- and confirm the plugin's auto-schema doesn't duplicate the same
-  `@type`.
+  JSON-LD automatically. For anything beyond that (LocalBusiness, Product), add
+  custom JSON-LD via the theme (`wp_head` hook) or a snippets plugin -- and confirm
+  the plugin's auto-schema doesn't duplicate the same `@type`. FAQ and HowTo blocks
+  still emit markup, but Google shows no rich result for either
+  (`schema-templates.md` §1).
+- **Robots meta defaults**: check the SEO plugin's site-wide robots settings for
+  `nosnippet`, `max-snippet`, `noarchive` or `noimageindex`. One checkbox there
+  removes every page from snippets and AI answers (`snippet-eligible`).
+- **Security and caching plugins, and the host's own firewall**, can refuse AI
+  crawlers that robots.txt allows. `seo-probe.py bots <url>` shows it; the fix is in
+  the plugin's or CDN's bot settings.
 - **Category-in-URL settings** -- changing permalink structure on an established
   site without a redirect map is a self-inflicted migration. Flag any permalink
   change as Critical-risk (see Site Migrations section of the audit checklist).
@@ -59,17 +72,22 @@ implement* fixes on each platform and the platform-specific traps to check.
 
 ### What You Can and Should Edit
 - **robots.txt** -- editable since 2021 via `robots.txt.liquid`
-  (Online Store > Themes > Edit code > Add template > robots). Add AI crawler
-  allowances there; do not remove Shopify's default checkout/cart disallows.
+  (Online Store > Themes > Edit code > Add template > robots). Extend
+  `{{ robots.default_groups }}`; never replace it or remove Shopify's default
+  checkout/cart disallows. No AI-specific rules are needed. If you add a group for a
+  named crawler, repeat the default disallows in it.
 - **Titles/meta** -- per-product/collection/page in the admin ("Search engine
   listing"); theme-level defaults in `theme.liquid`.
 - **Structured data** -- standard themes emit basic Product JSON-LD. Verify it
   includes `offers` with real price/availability; extend via a theme snippet
   rendered in `theme.liquid` rather than stacking multiple SEO apps that each
-  inject their own (duplicate Product schema is a common Shopify failure).
-- **llms.txt** -- Shopify began auto-generating `/llms.txt` for storefronts in
-  2025; verify at `yourstore.com/llms.txt`. Root files are otherwise not
-  user-editable on Shopify. [Verify current platform behavior at audit time]
+  inject their own (duplicate Product schema is a common Shopify failure). The
+  full product template, with shipping and returns: `schema-templates.md` §8.
+- **Merchant listings** -- price and availability in the markup, on the page and in
+  the Google & YouTube channel feed must agree, or listings are disapproved.
+- **llms.txt** -- root files are not user-editable on Shopify. Whatever the platform
+  serves at `/llms.txt`, it is optional and has no measured effect
+  (`geo-optimization.md` §9): report what `seo-probe.py` finds, nothing more.
 
 ### Shopify-Specific Audit Traps
 - **Duplicate product URLs** -- internal links must use the canonical
@@ -94,6 +112,12 @@ All three now expose the essentials -- per-page titles/descriptions, automatic
 sitemaps, editable robots.txt (Webflow/Squarespace; Wix via SEO settings), and
 custom code injection for JSON-LD.
 
+Builders also own the hosting, so **they decide which crawlers get in**. Several have
+a setting that blocks AI crawlers for the whole site; it is easy to switch on without
+realising what it costs. Check the builder's crawler / AI settings, and measure with
+`seo-probe.py robots <origin>` and `seo-probe.py bots <url>`. [Verify the setting's
+current name in the builder's own UI at audit time.]
+
 - **Webflow**: best of the three for SEO control. Per-page OG fields, per-page
   custom code (head) for JSON-LD, editable robots.txt, auto sitemap. CMS
   collection templates let you bind JSON-LD fields dynamically.
@@ -112,11 +136,12 @@ After implementing on any platform, verify from outside the CMS -- the admin UI
 lies by omission:
 
 ```bash
-curl -s https://client-site.com/ | grep -iE '<title>|meta name="description"|rel="canonical"|application/ld\+json'
-curl -s https://client-site.com/robots.txt
-curl -s -o /dev/null -w '%{http_code}' https://client-site.com/sitemap.xml
+python3 <SCAN> score https://client-site.com --save      # before
+#   ... the client applies the changes ...
+python3 <SCAN> score https://client-site.com --compare   # after: every worked check should pass
+python3 <PROBE> bots https://client-site.com/            # are crawlers treated alike at the edge?
 ```
 
-Then run the standard checks from `live-site-audit.md` (redirect consistency,
-soft-404s, TTFB, PageSpeed field data) -- platform makes no difference to the
-acceptance criteria.
+The scorecard is the acceptance test: platform makes no difference to the criteria.
+For a URL-only engagement the changes are delivered as a fix pack
+(`fix-playbook.md`, *Live site, no code access*).

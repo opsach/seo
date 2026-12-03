@@ -23,7 +23,8 @@ Target and options: $ARGUMENTS
   so `--yes` can use them; they win over anything `detect` found.
 - `approve=id,id` (e.g. `approve=next-image,robots-search-open`) -> those `review`
   items are approved in advance. Nothing else is: every other `review` item is still
-  skipped under `--yes` and asked about otherwise.
+  skipped under `--yes` and asked about otherwise. **Advisory** checks (today only
+  `llms-txt`) are applied only when named here -- they never affect the score.
 
 ## 0. Locate the toolkit
 
@@ -37,9 +38,9 @@ refused.
 
 - **An absolute path, or `.claude`** (relative to the project root, where every Bash
   call starts): run the tools as `python3 <root>/scripts/seo-scan.py …` and
-  `python3 <root>/scripts/seo-probe.py …`. Both are pre-approved, so do not `ls` the
-  directory first. For the Read tool, make a relative root absolute with the
-  project's path.
+  `python3 <root>/scripts/seo-probe.py …`. The plugin's commands pre-approve both, so
+  do not `ls` the directory first. For the Read tool, make a relative root absolute
+  with the project's path.
 - **Still the unexpanded placeholder** (a dollar sign and braces -- the files were
   copied by hand, not by the installer): run this once; Claude Code asks to approve
   it, because it reads environment variables:
@@ -62,6 +63,14 @@ Write the path out literally in every command -- shell variables do not survive
 between tool calls, and a literal path is what the pre-approved
 `python3 *seo-scan.py *` rule matches. `PLUGIN FILES NOT FOUND` means stop and report
 it; never work from memory instead.
+
+**One plain command per Bash call.** No `cd` (a relative root resolves only from the
+project root), no shell variables, loops, heredocs or generated scripts, and never
+pipe the scanner or the probe through `head`, `grep` or `sed`: their output is sized
+to be read whole, and a wrapped command falls outside the pre-approval, so an
+unattended run refuses it. Read files with the Read tool. To list or search files,
+use the search tools this session lists, or one plain `ls`, `find <dir> -type f` or
+`grep -rn <text> <dir>` per call -- no wildcards, no `-exec`.
 <!-- toolkit:end -->
 
 Read `<REFERENCES>/fix-playbook.md` now -- it is the recipe book for every step below.
@@ -107,7 +116,9 @@ Rendered HTML is the evidence; the source scan only says where to look.
    running between tool calls). Static HTML needs neither flag.
 
 The scorecard's **Fix plan** is your work list: `auto`, `input` (with the facts it
-needs), `review`. `--dry-run` ends here: present the scorecard and the plan.
+needs), `review`. Items under *Optional -- advisory* are not part of it: leave them
+alone unless `approve=` names them. `--dry-run` ends here: present the scorecard and
+the plan.
 
 ## 4. One round of questions (skip entirely under `--yes`)
 
@@ -124,9 +135,10 @@ Then do not ask again. Anything still unknown is reported, not guessed.
 
 ## 5. Fix
 
-Work the plan in the playbook's order of operations (`base-url` before canonicals,
-`schema-valid` before `schema-org`, root defaults before per-page values). For each
-check:
+Work the plan in the playbook's order of operations (`server-rendered` first,
+`base-url` before canonicals, `meta-in-head` before per-page metadata, `schema-valid`
+before `schema-org`, root defaults before per-page values, `sitemap-urls` and
+`links-internal` after the pages they point at are final). For each check:
 
 1. Read the files under **Where to fix** and confirm the finding.
 2. Apply the playbook recipe for this stack, in the codebase's own style. Check new
@@ -143,8 +155,26 @@ Non-negotiable:
 - **Same look.** No visual changes; no refactors beyond what a fix needs.
 - **Data-driven pages stay data-driven.** Blog posts, products and docs get their
   metadata and JSON-LD from the template/`generateMetadata`, not per-page hand edits.
-- **Structural items only when approved** (`server-rendered`, `next-image`,
-  robots changes) -- and one at a time, verified before moving on.
+- **`review` items only when approved** (`server-rendered`, `next-image`,
+  `scripts-blocking`, `snippet-eligible`, `host-canonical`, `links-internal`, and
+  every robots.txt change that alters what a crawler may fetch: `robots-search-open`,
+  `robots-groups`, `ai-crawlers`) -- and one at a time, verified before moving on.
+- **Edit with Edit and Write.** Never change a file through `sed`, a heredoc, a
+  redirect or a script you generate: those are refused in an unattended run and
+  leave nothing reviewable. Paths with brackets (`app/blog/[slug]/page.tsx`) are
+  taken literally by Read, Edit and Write.
+- **Deleting a file** (a recipe that removes a segment's `loading.tsx`, say) is
+  `git -C <target> rm -- '<path>'`, so the removal shows in `git diff`. It is not
+  pre-approved: interactively the user confirms it; unattended it runs only when
+  `Bash(git rm *)` was allowed. If it is refused, apply the recipe's alternative
+  that deletes nothing, or report the deletion as the step left for a person --
+  never retry it in other spellings.
+- **robots.txt:** a named crawler group replaces the `*` group for that crawler.
+  Never add a group that says only `Allow: /`; never change the training-crawler
+  policy unasked.
+- **Not in the code, not yours:** `host-canonical` on a managed host, a CDN that
+  refuses crawlers (`ai-crawlers` warning), Search Console and Business Profile
+  settings. Report the exact change for the person who can make it.
 
 ## 6. Verify -- until the numbers agree
 
@@ -188,8 +218,12 @@ Write `seo-fix-report.md` in the target root:
 | Check | What it changes | Risk if left |
 ### Blocked
 | Check | Why |
+### Outside the codebase
+| Check | Who can change it | What to change |
 ### Content work (not scored)
-- <the scanner's "Beyond the codebase" notes: thin pages, sections, authors>
+- <the scanner's "Beyond the codebase" notes: thin pages, structure, retired markup>
+### Optional (advisory, not applied)
+- <advisory checks that were not requested, e.g. llms-txt>
 
 ## Facts used
 | Fact | Value | Source |
@@ -210,8 +244,10 @@ section:
    a fix pack from remembered facts.
 2. `python3 <SCAN> score <url> -n 25 --save` for the scorecard and the page table.
 3. Write `seo-fix-pack/<domain>/` (README with platform-specific steps, robots.txt
-   merged with the live one, llms.txt, homepage JSON-LD, `meta/pages.csv` with
-   proposed titles and descriptions written from each page's content).
+   merged with the live one, homepage JSON-LD, `meta/pages.csv` with proposed titles
+   and descriptions written from each page's content; an `llms.txt` only if the user
+   asked for one). Add `python3 <PROBE> bots <url>` to the evidence: an edge that
+   refuses crawlers is a platform setting the client must change.
 4. Report the current score, the score the pack should reach
    (`score_after_fixable`), and that it becomes real only when the client applies it
    -- re-run `/seo-fix <url>` afterwards to measure.

@@ -119,7 +119,8 @@ check(not unlisted, "every reference file is listed in SKILL.md", ", ".join(unli
 print("\nAgents")
 agent_dir = os.path.join(ROOT, "agents")
 agent_files = sorted(f for f in os.listdir(agent_dir) if f.endswith(".md"))
-check(len(agent_files) == 10, "10 agent files present", str(len(agent_files)))
+AGENTS = 12
+check(len(agent_files) == AGENTS, f"{AGENTS} agent files present", str(len(agent_files)))
 agent_names = set()
 for f in agent_files:
     text = read(f"agents/{f}")
@@ -147,19 +148,26 @@ print("\nShared blocks")
 RESOLVER_MARK = 'for d in "$CLAUDE_PLUGIN_ROOT" .claude ../.claude "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"'
 FETCHERS = {"seo-discovery", "seo-tech-auditor", "seo-onpage-auditor",
             "seo-schema-auditor", "seo-performance-auditor", "seo-geo-auditor",
-            "seo-competitor-analyst"}
+            "seo-authority-auditor", "seo-local-auditor", "seo-competitor-analyst"}
+# Departments whose findings the director merges: they share one report contract.
+REPORTERS = {"seo-tech-auditor": "TECH", "seo-onpage-auditor": "PAGE", "seo-schema-auditor": "SCHEMA",
+             "seo-performance-auditor": "PERF", "seo-geo-auditor": "GEO",
+             "seo-authority-auditor": "AUTH", "seo-local-auditor": "LOCAL"}
 no_resolver = [f for f in agent_files if RESOLVER_MARK not in read(f"agents/{f}")]
 check(not no_resolver, "every agent carries the file resolver", ", ".join(no_resolver))
-TOOL_CMDS = {"seo-audit.md", "seo-pipeline.md", "seo-fix.md"}
+TOOL_CMDS = {"seo-audit.md", "seo-pipeline.md", "seo-fix.md", "aeo-plan.md"}
 no_block = [f for f in sorted(TOOL_CMDS) if RESOLVER_MARK not in read(f"commands/{f}")]
 check(not no_block, "every toolkit-using command carries the file resolver", ", ".join(no_block))
 
-# The locate-the-toolkit block exists in 15 files. It is generated from one source by
-# scripts/sync-shared.py (Active Rule 1); a hand edit to one copy is drift.
+# Text that several files carry verbatim -- the locate-the-toolkit block, the evidence
+# rules, the department report contract -- is generated from scripts/shared/ by
+# scripts/sync-shared.py (Active Rules 1 and 11); a hand edit to one copy is drift.
 sync = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "sync-shared.py"), "--check"],
                       capture_output=True, text=True)
-check(sync.returncode == 0, "shared toolkit blocks match scripts/shared/toolkit.md",
+check(sync.returncode == 0, "shared blocks match scripts/shared/",
       (sync.stdout + sync.stderr).strip())
+shared_names = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "scripts", "shared")) if f.endswith(".md"))
+check(shared_names == ["evidence", "report", "toolkit"], "the three shared blocks exist", str(shared_names))
 toolkit = read("scripts/shared/toolkit.md")
 # Plugin installs substitute ${CLAUDE_PLUGIN_ROOT} in command, skill and agent text
 # (verified CLI 2.1.283), which gives an absolute path with no shell expansion -- the
@@ -182,8 +190,17 @@ check(not re.search(r"\b(Edit|Write)\b", fixcmd.get("allowed-tools", "")),
       "/seo-fix leaves edit approval to the user's permission mode",
       fixcmd.get("allowed-tools", ""))
 no_rules = [f for f in sorted(FETCHERS)
-            if "Evidence Rules (non-negotiable)" not in read(f"agents/{f}.md")]
-check(not no_rules, "every fetching agent carries the evidence rules", ", ".join(no_rules))
+            if "Evidence Rules (non-negotiable)" not in read(f"agents/{f}.md")
+            or "<!-- evidence:begin" not in read(f"agents/{f}.md")]
+check(not no_rules, "every fetching agent carries the generated evidence rules", ", ".join(no_rules))
+# One report contract for the departments the director merges, and a distinct ID
+# prefix each -- otherwise findings from two departments collide in the matrix.
+bad_report = [f for f, prefix in sorted(REPORTERS.items())
+              if "<!-- report:begin" not in read(f"agents/{f}.md")
+              or f"**ID prefix:** `{prefix}`" not in read(f"agents/{f}.md")]
+check(not bad_report, "every audit department carries the shared report contract and its ID prefix",
+      ", ".join(bad_report))
+check(len(set(REPORTERS.values())) == len(REPORTERS), "department ID prefixes are distinct")
 
 # The resolver prints absolute paths precisely because shell variables do not
 # survive between tool calls; a $SEO_KIT reference means that lesson regressed.
@@ -199,13 +216,16 @@ pipeline = read("commands/seo-pipeline.md")
 referenced = set(re.findall(r"\*\*(seo-[a-z-]+)\*\*", pipeline))
 unknown = sorted(referenced - agent_names)
 check(not unknown, "every agent named in /seo-pipeline exists", ", ".join(unknown))
+unrouted = sorted(agent_names - referenced)
+check(not unrouted, "/seo-pipeline routes work to every agent", ", ".join(unrouted))
 
 # ------------------------------------------------------------------ README
 print("\nREADME consistency")
 readme = read("README.md")
 readme_refs = sorted(set(re.findall(r"`([a-z0-9-]+\.md)`", readme)))
 # Files the plugin *writes* rather than ships, plus its own docs.
-ARTIFACTS = {"SKILL.md", "seo-audit-report.md", "seo-fix-report.md", "CLAUDE.md", "AGENTS.md", "README.md"}
+ARTIFACTS = {"SKILL.md", "seo-audit-report.md", "seo-fix-report.md", "aeo-measurement-plan.md",
+             "CLAUDE.md", "AGENTS.md", "README.md"}
 readme_missing = [r for r in readme_refs
                   if r not in actual_refs and r not in cmd_files and r not in ARTIFACTS]
 check(not readme_missing, "README names no reference file that is missing",
@@ -213,9 +233,17 @@ check(not readme_missing, "README names no reference file that is missing",
 undocumented = [r for r in actual_refs if r not in readme_refs]
 if undocumented:
     warn("references not mentioned in README", ", ".join(undocumented))
-for agent in sorted(agent_names):
-    if agent and agent not in readme:
-        warn(f"agent {agent} not documented in README")
+undocumented_agents = [a for a in sorted(agent_names) if a and a not in readme]
+check(not undocumented_agents, "README documents every agent", ", ".join(undocumented_agents))
+# A count that drifts from reality makes a correct install look broken (and vice versa).
+def stated_counts(text, pattern):
+    return sorted({int(n) for n in re.findall(pattern, text)})
+agent_rx = r"\b(\d+)\s+(?:department |specialist )?(?:sub)?agents\b"
+for label, text in (("README.md", readme), ("run-guide.md", read(f"skills/{SKILL}/references/run-guide.md")),
+                    ("SKILL.md", skill_text), ("CLAUDE.md", read("CLAUDE.md"))):
+    counts = stated_counts(text, agent_rx)
+    check(counts in ([], [len(agent_files)]), f"{label} states the real number of agents",
+          f"says {counts}, there are {len(agent_files)}")
 
 # ----------------------------------------------------------------- scripts
 print("\nScripts")
@@ -244,6 +272,13 @@ if marketplace and plugin:
     check(f'SKILL="{plugin.get("name")}"' in doctor,
           "doctor.sh plugin name matches plugin.json", plugin.get("name", "?"))
 check("exit 1" in doctor, "doctor.sh exits non-zero on problems")
+# The installer and the doctor both judge an install against these counts.
+for label, text in (("install.sh", read("scripts/install.sh")), ("doctor.sh", doctor)):
+    for const, real in (("AGENTS_EXPECTED", len(agent_files)), ("COMMANDS_EXPECTED", len(cmd_files)),
+                        ("REFS_EXPECTED", len(actual_refs))):
+        m = re.search(rf"^{const}=(\d+)$", text, re.M)
+        check(bool(m) and int(m.group(1)) == real, f"{label} {const} matches the repo",
+              f"{m.group(1) if m else 'missing'} vs {real}")
 
 # The marketplace and the installer are alternative routes to the same working state.
 # The doctor must find out which one is in use before it judges registration -- when
@@ -362,6 +397,47 @@ no_recipe = [c for c in check_ids if f'<a name="{c}">' not in playbook]
 check(not no_recipe, "fix-playbook.md has a recipe anchor for every scanner check", ", ".join(no_recipe))
 orphan = [a for a in re.findall(r'<a name="([a-z0-9-]+)">', playbook) if a not in check_ids]
 check(not orphan, "every playbook anchor is a real scanner check", ", ".join(orphan))
+# A new check needs four things: a registry entry, a playbook recipe, a checklist
+# item and a fixture assertion. The first two are checked above; these are the rest.
+checklist = read(f"skills/{SKILL}/references/audit-checklist.md")
+tagged = set()
+for m in re.finditer(r"\[scan: ([^\]]+)\]", checklist):
+    tagged |= {part.strip().split(" ")[0] for part in m.group(1).split(",")}
+tagged.discard("id")  # the legend's own example
+check(not sorted(tagged - set(check_ids)), "every [scan: id] tag in the audit checklist is a real check",
+      ", ".join(sorted(tagged - set(check_ids))))
+check(not sorted(set(check_ids) - tagged), "every scanner check is tied to an audit-checklist item",
+      ", ".join(sorted(set(check_ids) - tagged)))
+test_src = read("scripts/test-scan.py")
+unpinned = [c for c in check_ids if f'"{c}"' not in test_src]
+check(not unpinned, "every scanner check has a fixture assertion in test-scan.py", ", ".join(unpinned))
+# Experimental practices are reported, never scored (evidence-policy.md).
+weights = dict(re.findall(r'^    "([a-z0-9-]+)": \("[a-z]+", "[^"]*", (\d),', scan_src, re.M))
+check(weights.get("llms-txt") == "0", "llms-txt is advisory (weight 0)", str(weights.get("llms-txt")))
+scored = sum(1 for w in weights.values() if w != "0")
+check_rx = r"\b(\d+) deterministic checks\b"
+for label, text in (("README.md", read("README.md")), ("SKILL.md", skill_text),
+                    ("run-guide.md", read(f"skills/{SKILL}/references/run-guide.md"))):
+    counts = stated_counts(text, check_rx)
+    check(counts in ([], [scored]), f"{label} states the real number of scored checks",
+          f"says {counts}, the registry scores {scored}")
+# Every JSON-LD template is something Claude will paste into a client site.
+templates = re.findall(r"```json\n(.*?)```", read(f"skills/{SKILL}/references/schema-templates.md"), re.S)
+broken = []
+for i, block in enumerate(templates, 1):
+    try:
+        json.loads(block)
+    except ValueError as exc:
+        broken.append(f"block {i}: {exc}")
+check(len(templates) >= 8 and not broken, "every JSON-LD template in schema-templates.md parses",
+      "; ".join(broken) or f"{len(templates)} blocks")
+# The Next.js reference claims its patterns were built on one exact version; the
+# fixture that pins them must name the same one.
+claimed = re.search(r"Next\.js (\d+\.\d+\.\d+)", read(f"skills/{SKILL}/references/nextjs-implementation.md"))
+fixture_next = json.loads(read("tests/fixtures/next-app-fixed/package.json"))["dependencies"]["next"]
+check(bool(claimed) and claimed.group(1) == fixture_next,
+      "nextjs-implementation.md and the next-app-fixed fixture name the same Next.js version",
+      f"{claimed.group(1) if claimed else 'none'} vs {fixture_next}")
 tests = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "test-scan.py")],
                        capture_output=True, text=True)
 tail = [l for l in tests.stdout.splitlines() if "FAIL" in l or "passed" in l]

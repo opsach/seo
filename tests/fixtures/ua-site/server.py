@@ -107,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
                              "application/xml")
         if path == "/favicon.ico":
             return self.send(200, "icon", "image/x-icon")
+        if path == "/og.png":      # the share image the pages name: it has to load
+            return self.send(200, "\x89PNG\r\n\x1a\n", "image/png")
         return self.send(404, "<!DOCTYPE html><html><head><title>Not found</title></head>"
                               "<body><h1>Not found</h1></body></html>")
 

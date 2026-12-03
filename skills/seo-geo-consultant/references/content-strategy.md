@@ -23,9 +23,11 @@ the SERP is all comparison lists, a product page will not rank there --
 build the page type the SERP demands.
 
 **GEO overlay:** AI assistants collapse the funnel -- a single conversational
-query ("what should I use for X, and how much does it cost?") mixes intents.
-This is why comparison content and concrete pricing on your own pages earn
-outsized AI citations (see `geo-optimization.md`).
+query ("what should I use for X, and how much does it cost?") mixes intents, and
+the engine splits it into several narrower searches ("query fan-out"). The page
+that gets cited is often the one that answers a sub-question precisely: the cost,
+the comparison, the fit for one audience. Plan those pages on purpose
+(`geo-optimization.md` §1, §3).
 
 ## 2. Keyword Research Process
 
@@ -39,8 +41,8 @@ Work from data the client already owns outward:
    collect the question variants. PAA questions are direct H2 candidates and
    AI-prompt proxies.
 3. **Competitor gap** -- for the top 3 competitors, list what they rank for /
-   get cited for that the client doesn't (tooling if available; manual SERP
-   checks if not).
+   get cited for that the client doesn't (a keyword or SERP data connector if the
+   session has one -- `owned-data-guide.md` §5; manual SERP checks if not).
 4. **Sales/support mining** -- questions from sales calls and support tickets
    are pre-validated commercial queries phrased in the customer's own words.
    This is the highest-signal source for AI-assistant phrasing.
@@ -82,14 +84,15 @@ Produce one of these before any page is written:
 - Target reader: [who + what they already know]
 - The ONE question this page answers: [state it]
 - Answer-first opening: [the 40-60 word direct answer -- draft it in the brief]
-- H2 outline: [question-style headings, each a self-contained 120-180 word section]
+- H2 outline: [headings that name the question each section answers; each section stands on its own]
+- Sub-questions to cover: [cost, alternatives, comparison, who it is for -- the follow-ups a buyer or an AI assistant asks next]
 - Entities to include: [products, standards, people, competitors]
 - Facts/stats needed: [with sources -- per evidence-policy.md]
-- FAQs (3-5): [from PAA + sales questions -> FAQPage schema]
+- FAQs (3-5): [from PAA + sales questions; visible on the page. FAQPage markup is optional and earns no rich result]
 - Schema: [types from schema-templates.md]
 - Internal links: [up to pillar, sideways to N cluster pages, with anchors]
 - Author: [named, credentialed -- no "content team"]
-- Refresh owner + next review date: [per the 3-month freshness cycle]
+- Refresh owner + next review date: [review quarterly; change the date only when the content changes]
 ```
 
 ## 5. Internal Linking Architecture
@@ -112,8 +115,10 @@ weak ones for both Google rankings and AI citation probability.
 
 ## 7. Editorial Cadence That Feeds GEO
 
-- **Refresh beats net-new** once core clusters exist -- update statistics,
-  dates, screenshots quarterly (`dateModified` + visible "Last updated")
+- **Refresh beats net-new** once core clusters exist -- review cornerstone pages
+  quarterly and update what has actually changed: statistics, prices, versions,
+  screenshots. Change `dateModified` and the visible date only then
+  (`geo-optimization.md` §10)
 - Each quarter, let the AEO measurement results (`aeo-measurement-template.md`)
   pick priorities: prompts where competitors get cited and you don't define
   the next brief

@@ -14,6 +14,10 @@
 set -uo pipefail   # deliberately NOT -e: a failing probe is a finding, not a crash
 
 SKILL="seo-geo-consultant"
+# What a complete, current install contains. verify.py fails when these drift.
+AGENTS_EXPECTED=12
+COMMANDS_EXPECTED=4
+REFS_EXPECTED=16
 MARKET="opsach-seo"
 REPO="opsach/seo"
 RAW="https://raw.githubusercontent.com/opsach/seo/main/scripts/install.sh"
@@ -151,14 +155,16 @@ if [ -n "$FOUND" ]; then
   cmds=$(ls "$FOUND"/commands/*.md 2>/dev/null | wc -l | tr -d ' ')
   refs=$(ls "$FOUND/skills/$SKILL/references"/*.md 2>/dev/null | wc -l | tr -d ' ')
 
-  [ "${agents:-0}" -ge 10 ] && pass "agents: $agents (expected 10)" || {
-    fail "agents: ${agents:-0} (expected 10)"
+  # Fewer files than the current release ships means a partial copy or an older
+  # version; reinstalling cures both.
+  [ "${agents:-0}" -ge "$AGENTS_EXPECTED" ] && pass "agents: $agents (expected $AGENTS_EXPECTED)" || {
+    fail "agents: ${agents:-0} (the current release has $AGENTS_EXPECTED -- partial copy or older version)"
     remedy "$REINSTALL"; FILES_OK=0; }
-  [ "${cmds:-0}" -ge 4 ] && pass "commands: $cmds (expected 4)" || {
-    fail "commands: ${cmds:-0} (expected 4)"
+  [ "${cmds:-0}" -ge "$COMMANDS_EXPECTED" ] && pass "commands: $cmds (expected $COMMANDS_EXPECTED)" || {
+    fail "commands: ${cmds:-0} (expected $COMMANDS_EXPECTED)"
     remedy "$REINSTALL"; FILES_OK=0; }
-  [ "${refs:-0}" -ge 14 ] && pass "references: $refs (expected 14+)" || {
-    fail "references: ${refs:-0} (expected 14+)"
+  [ "${refs:-0}" -ge "$REFS_EXPECTED" ] && pass "references: $refs (expected $REFS_EXPECTED)" || {
+    fail "references: ${refs:-0} (the current release has $REFS_EXPECTED -- partial copy or older version)"
     remedy "$REINSTALL"; FILES_OK=0; }
 
   if [ -d "$FOUND/skills/$SKILL/$SKILL" ]; then

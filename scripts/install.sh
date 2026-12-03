@@ -32,6 +32,10 @@ REPO_SLUG="opsach/seo"
 RAW_URL="https://raw.githubusercontent.com/opsach/seo/main/scripts/install.sh"
 SKILL="seo-geo-consultant"
 MARKET="opsach-seo"
+# What a complete install contains. verify.py fails when these drift from the repo.
+AGENTS_EXPECTED=12
+COMMANDS_EXPECTED=4
+REFS_EXPECTED=16
 TARGET="$PWD"
 SCOPE="project"
 MODE="install"
@@ -279,7 +283,7 @@ if [ "$MODE" = "plugin" ]; then
   ready_rc=0; readiness "$probe_path" || ready_rc=$?
   CMD_PREFIX="$SKILL:"
   finish "$ready_rc" \
-    "Installed as a Claude Code plugin (skill + 10 agents + 4 commands)." \
+    "Installed as a Claude Code plugin (skill + $AGENTS_EXPECTED agents + $COMMANDS_EXPECTED commands)." \
     "Plugin commands are namespaced -- the bare /seo-audit will not resolve."
 fi
 
@@ -374,9 +378,9 @@ agents=$(ls "$DEST"/agents/seo-*.md 2>/dev/null | wc -l | tr -d ' ')
 cmds=$(ls "$DEST"/commands/{seo-audit,seo-pipeline,seo-fix,aeo-plan}.md 2>/dev/null | wc -l | tr -d ' ')
 refs=$(ls "$DEST/skills/$SKILL/references"/*.md 2>/dev/null | wc -l | tr -d ' ')
 [ -f "$DEST/skills/$SKILL/SKILL.md" ] || die "verification failed: SKILL.md missing after copy"
-[ "$agents" -ge 10 ] || die "verification failed: expected 10 agents, found $agents"
-[ "$cmds" -eq 4 ] || die "verification failed: expected 4 commands, found $cmds"
-[ "$refs" -ge 14 ] || die "verification failed: expected 14+ references, found $refs"
+[ "$agents" -ge "$AGENTS_EXPECTED" ] || die "verification failed: expected $AGENTS_EXPECTED agents, found $agents"
+[ "$cmds" -eq "$COMMANDS_EXPECTED" ] || die "verification failed: expected $COMMANDS_EXPECTED commands, found $cmds"
+[ "$refs" -ge "$REFS_EXPECTED" ] || die "verification failed: expected $REFS_EXPECTED references, found $refs"
 say ""
 say "Installed into $DEST"
 say "  skill      1  ($SKILL, $refs references)"

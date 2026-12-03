@@ -490,14 +490,18 @@ matching `width`/`height` attributes; keep responsive CSS (`max-width: 100%;
 height: auto`) so it still scales. Next.js: `<Image width height>` or `fill` in a
 sized parent.
 
-### links-internal <a name="links-internal"></a>
+### links-internal <a name="links-internal"></a> -- review
 
-Two findings share this check.
+Two findings share this check. It is `review` because both repairs change what a
+visitor sees -- where a dead link should now point, and where an orphan should be
+linked from, are editorial decisions. Approved, fix what is unambiguous and report
+the rest.
 
 **Broken internal links** (the scanner names the page, the href and the status):
 
 - A typo or a moved page: point the link at the live URL. If the old URL had
-  traffic or backlinks, also add a 301 from it (`review` -- it changes routing).
+  traffic or backlinks, also propose a 301 from it (a routing change: name it in
+  the report, do not add it unasked).
 - A page that was deleted on purpose: remove the link, or link to its replacement.
 - Generated links (a nav built from a config, a "related posts" query): fix the
   source list, not the rendered HTML.
@@ -610,6 +614,10 @@ An absolute `og:image` (1200x630) for link previews.
   so it counts as `auto` once `brand` is known.
 - Other stacks with no asset: ask for one; do not fabricate artwork.
 - Relative or `localhost` og:image URLs mean `base-url` is missing.
+- **The image has to load.** The scanner requests the homepage's image (or looks for
+  the file in the build output) and fails a tag that points at a 404, at a file that
+  is not there, or at something that is not an image. Fix the path or add the file;
+  never point the tag at an image that does not exist yet.
 
 ### twitter-card <a name="twitter-card"></a>
 

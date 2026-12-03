@@ -7,9 +7,9 @@ refused.
 
 - **An absolute path, or `.claude`** (relative to the project root, where every Bash
   call starts): run the tools as `python3 <root>/scripts/seo-scan.py …` and
-  `python3 <root>/scripts/seo-probe.py …`. Both are pre-approved, so do not `ls` the
-  directory first. For the Read tool, make a relative root absolute with the
-  project's path.
+  `python3 <root>/scripts/seo-probe.py …`. The plugin's commands pre-approve both, so
+  do not `ls` the directory first. For the Read tool, make a relative root absolute
+  with the project's path.
 - **Still the unexpanded placeholder** (a dollar sign and braces -- the files were
   copied by hand, not by the installer): run this once; Claude Code asks to approve
   it, because it reads environment variables:
@@ -32,3 +32,11 @@ Write the path out literally in every command -- shell variables do not survive
 between tool calls, and a literal path is what the pre-approved
 `python3 *seo-scan.py *` rule matches. `PLUGIN FILES NOT FOUND` means stop and report
 it; never work from memory instead.
+
+**One plain command per Bash call.** No `cd` (a relative root resolves only from the
+project root), no shell variables, loops, heredocs or generated scripts, and never
+pipe the scanner or the probe through `head`, `grep` or `sed`: their output is sized
+to be read whole, and a wrapped command falls outside the pre-approval, so an
+unattended run refuses it. Read files with the Read tool. To list or search files,
+use the search tools this session lists, or one plain `ls`, `find <dir> -type f` or
+`grep -rn <text> <dir>` per call -- no wildcards, no `-exec`.

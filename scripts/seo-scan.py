@@ -122,7 +122,7 @@ CHECKS = {
     "favicon": ("meta", "A favicon is declared", 1, "input", ("icon",)),
     "h1": ("content", "Every page has an H1 (one, by convention)", 2, "auto", ()),
     "img-alt": ("content", "Every image has an alt attribute", 2, "auto", ()),
-    "links-internal": ("content", "Internal links resolve and every page is linked", 2, "auto", ()),
+    "links-internal": ("content", "Internal links resolve and every page is linked", 2, "review", ()),
     "schema-org": ("schema", "Homepage has Organization + WebSite JSON-LD", 2, "input", ("brand", "site_url")),
     "schema-valid": ("schema", "All JSON-LD parses", 3, "auto", ()),
     "schema-escape": ("schema", "Inline JSON-LD escapes '<' (XSS-safe)", 1, "auto", ()),
@@ -1441,6 +1441,7 @@ class Rendered:
         self.bots = None              # live origin: probe.bot_matrix rows for the homepage
         self.live = False             # a real origin, not a local server or a build directory
         self.site_hosts = set()       # hosts this site names as its own (sitemap, canonicals)
+        self.og_image = None          # (url, loads: bool, detail) for the homepage's og:image; None = not checked
 
 
 def _dominant_host(urls):
@@ -1452,6 +1453,17 @@ def _dominant_host(urls):
 
 ASSET_DIRS = ("_next", "assets", "_astro")
 LINK_IGNORE = ("/api/", "/cdn-cgi/", "/_next/", "/.netlify/", "/wp-json/", "/_vercel/")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg")
+
+
+def _home_og_image(r):
+    """The homepage's og:image value, or ''. It is the image most shares will show."""
+    home = next((pg for pg in r.pages if pg.status == 200 and norm_path(pg.path) == "/"), None)
+    return (home.parser.meta("og:image") or "").strip() if home else ""
+
+
+def _bare_host(netloc):
+    return netloc.lower().removeprefix("www.")
 
 
 def html_dir_evidence(root, limit=500):
@@ -1508,6 +1520,16 @@ def html_dir_evidence(root, limit=500):
     r.site_hosts.discard("")
     r.llms = "llms.txt" if os.path.isfile(os.path.join(root, "llms.txt")) else False
     r.favicon = any(os.path.isfile(os.path.join(root, n)) for n in ("favicon.ico", "favicon.svg", "favicon.png"))
+    # A share image on the site's own host is a file in this directory -- or it is missing.
+    img = _home_og_image(r)
+    if is_url(img):
+        s = urllib.parse.urlsplit(img)
+        rel = urllib.parse.unquote(s.path).lstrip("/")
+        if _bare_host(s.netloc) in {_bare_host(h) for h in r.site_hosts}:
+            if rel in every:
+                r.og_image = (img, True, "file is in the build output")
+            elif rel.lower().endswith(IMAGE_EXT) and len(every) < 60000:
+                r.og_image = (img, False, f"{rel} is not in the build output")
     return r
 
 
@@ -1659,6 +1681,25 @@ def url_evidence(target, n=15, timeout=20, seeds=(), sections=()):
             r.section_404.append((label, res.status, noindex))
     fav = probe.fetch(origin + "/favicon.ico", timeout=timeout)
     r.favicon = bool(fav.ok and fav.status == 200 and fav.body)
+    # og:image: a tag that points at nothing shows no preview. On a local server the
+    # image is named on the production host, so ask the server being scanned for it.
+    img = _home_og_image(r)
+    if is_url(img):
+        s = urllib.parse.urlsplit(img)
+        if _same_site(s.netloc, parts.netloc, r):
+            img_url = origin + (s.path or "/") + (f"?{s.query}" if s.query else "")
+        else:
+            img_url = img if r.live else None     # a CDN host is only reachable from a live scan
+        if img_url:
+            res = probe.fetch(img_url, timeout=timeout, max_bytes=400_000)
+            ctype = (res.headers.get("content-type") or "").split(";")[0].strip().lower() if res.status else ""
+            if res.status == 200 and ctype.startswith("image/"):
+                r.og_image = (img, True, f"HTTP 200, {ctype}")
+            elif res.status == 200:
+                r.og_image = (img, False, f"HTTP 200 but Content-Type is {ctype or 'missing'}, not an image")
+            elif res.status in (404, 410) or res.status >= 500:
+                r.og_image = (img, False, f"HTTP {res.status}")
+            # anything else (blocked by policy, refused, unreachable) stays unverified
 
     if r.live and not parts.port and not re.match(r"^[\d.]+$", parts.hostname or ""):
         host = parts.hostname or ""
@@ -2172,10 +2213,15 @@ def eval_pages(pages, rendered, site_level=True):
         elif not is_url(img) or bad_host:
             F["og-image"] = Finding("fail", [f"{home.ref}: og:image {trunc(img, 70)}"], [home.ref],
                                     "og:image must be an absolute URL on the production host.", basis)
+        elif rendered is not None and rendered.og_image and not rendered.og_image[1]:
+            F["og-image"] = Finding("fail", [f"{home.ref}: og:image {trunc(img, 70)} -- {rendered.og_image[2]}"],
+                                    [home.ref], "The tag is there but the image does not load, so link "
+                                    "previews show none.", basis)
         else:
             others = [pg for pg in pages if not og(pg, "og:image")]
+            loads = f" ({rendered.og_image[2]})" if rendered is not None and rendered.og_image else ""
             F["og-image"] = Finding("warn" if others else "pass",
-                                    [f"{pg.ref}: no og:image" for pg in others[:6]] or [f"og:image {trunc(img, 70)}"],
+                                    [f"{pg.ref}: no og:image" for pg in others[:6]] or [f"og:image {trunc(img, 70)}{loads}"],
                                     [pg.ref for pg in others[:6]], basis=basis)
     per_page("twitter-card", [pg for pg in pages if not og(pg, "twitter:card")], lambda pg: f"{pg.ref}: no twitter:card")
 
