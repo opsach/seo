@@ -15,8 +15,9 @@ Standard library only. No install step. Honours HTTPS_PROXY / SSL_CERT_FILE.
 Usage:
   seo-probe.py preflight <url>              connectivity + fetchability diagnosis
   seo-probe.py page <url> [--ua NAME]       SEO facts for one page
-  seo-probe.py bots <url>                   the same URL fetched as eight crawlers:
-                                            edge blocks, cloaking, misplaced head tags
+  seo-probe.py bots <url>                   the same URL under eight user agents (the
+                                            probe's own, a browser, six crawlers): edge
+                                            blocks, cloaking, misplaced head tags
   seo-probe.py redirects <domain>           canonicalisation + soft-404 matrix
   seo-probe.py robots <origin>              robots.txt + per-crawler verdicts
   seo-probe.py sitemap <url> [-n N]         sitemap parse + URL sample
@@ -27,7 +28,8 @@ Options:
   --ua NAME           user agent: default | browser | googlebot | bingbot | gptbot |
                       oai-searchbot | claudebot | perplexity | <raw string>
   --timeout SECONDS   per-request timeout (default 20)
-  --out DIR           also save raw HTML/robots bodies to DIR
+  --out DIR           also save what was fetched to DIR: the page's raw HTML (page),
+                      robots.txt (robots), the sitemap's URL list (sitemap)
   -n, --pages N       how many sitemap URLs to sample (default 5, max 25)
 
 Exit codes:
@@ -1339,9 +1341,12 @@ def cmd_page(args):
     print(md_table(["Signal", "Observed value", "Verdict"], rows))
     if parser.misplaced_head_tags():
         print("\n**Head tags outside `<head>`:** " + ", ".join(parser.misplaced_head_tags()) +
-              " arrive in the body of the HTML. Google reads `rel=canonical` only from the head, and a "
-              "crawler that does not run JavaScript never sees a framework move the tags. In Next.js this "
-              "is streaming metadata on a dynamically rendered route — `fix-playbook.md#meta-in-head`.")
+              f" arrive in the body of the HTML served to the `{args.ua}` user agent. Google reads "
+              "`rel=canonical` only from the head, and a crawler that does not run JavaScript never sees a "
+              "framework move the tags. A server may answer crawlers differently: run `bots` on this URL "
+              "before reporting it -- the finding is the crawlers that still get the tags in the body. In "
+              "Next.js this is streaming metadata on a dynamically rendered route — "
+              "`fix-playbook.md#meta-in-head`.")
     if jsonld_errors:
         print("\n**JSON-LD errors:**")
         for idx, msg in jsonld_errors:
@@ -1712,6 +1717,12 @@ def cmd_sitemap(args):
     print("\n### Recommended sample for page-level audit\n")
     for u in sample:
         print(f"- {u}")
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        path = os.path.join(args.out, "sitemap-urls.txt")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.writelines(f"{u}\t{lm or ''}\n" for u, lm in entries)
+        print(f"\n_{len(entries):,} sitemap URL(s) saved to {path} (URL, tab, lastmod)_")
     return 0
 
 
@@ -1798,7 +1809,7 @@ def main(argv=None):
                     help="default | browser | googlebot | bingbot | gptbot | oai-searchbot | claudebot | "
                          "perplexity | <raw UA>")
     ap.add_argument("--timeout", type=float, default=20.0)
-    ap.add_argument("--out", help="directory to save raw bodies into")
+    ap.add_argument("--out", help="directory to save fetched bodies into (page, robots, sitemap)")
     ap.add_argument("-n", "--pages", type=int, default=5,
                     help="sitemap URLs to sample (default 5, max 25)")
     args = ap.parse_args(argv)

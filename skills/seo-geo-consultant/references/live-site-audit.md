@@ -132,8 +132,9 @@ Useful flags:
 
 - `--ua NAME` -- re-probe a single page as one crawler (`googlebot`, `bingbot`,
   `gptbot`, `oai-searchbot`, `claudebot`, `perplexity`, `browser`).
-- `--out DIR` -- save the raw HTML so you can grep it for anything the probe does not
-  summarise.
+- `--out DIR` -- keep the bytes: `page` saves the raw HTML, `robots` the live
+  `robots.txt`, `sitemap` the URL list with each `lastmod` (`sitemap-urls.txt`). Read
+  the saved files for anything the probe does not summarise.
 - `-n N` -- how many sitemap URLs to sample (default 5, max 25).
 
 ### What the probe measures per page
@@ -163,7 +164,7 @@ at all.
 | Tool | Use it for | Never use it for |
 |---|---|---|
 | `seo-probe.py` | Every tag-level, status-level, and header-level fact | -- |
-| `curl` | Anything the probe does not cover (specific headers, POST behaviour, alternate paths) | -- |
+| `curl` | Only what the probe does not cover: a specific request header, POST behaviour, the PageSpeed API below. It is not pre-approved, so it asks for permission and an unattended run refuses it | Anything the probe measures |
 | `WebFetch` | Reading *visible prose* -- tone, claims, whether a page answers a question | `<title>`, meta, canonical, hreflang, `og:*`, JSON-LD, status codes, redirect chains, rendering checks |
 | `WebSearch` | Off-site presence, brand mentions, directory listings | Any on-site fact |
 

@@ -264,7 +264,7 @@ claude -p "/seo-fix --yes" --permission-mode acceptEdits \
   --allowedTools "Bash(npm run build)" "Bash(npm ci)" "Bash(npx tsc --noEmit)" "Bash(npm run lint)"
 ```
 
-Add `site_url=https://client.com brand="Client Co"` to the prompt when the code does not
+Add `site_url=https://yourclient.com brand=YourBrand` to the prompt when the code does not
 contain them, and `approve=next-image,…` for any `review` items you have already
 decided -- under `--yes` nothing is ever guessed and nothing else is approved. Name every check command the
 project has (`npm test`, `pnpm lint`, …) in `--allowedTools`; a command left out is
@@ -276,7 +276,45 @@ recipe's non-deleting alternative or reports the deletion as the step left for y
 commands your project needs. The scanner and probe are pre-approved by the command
 itself.
 
-<!-- verified-runs -->
+The department pipeline runs unattended too. Separate the parts of the request so
+none of them is mistaken for the target:
+
+```bash
+claude -p "/seo-pipeline . -- goal: more enquiries from organic search; competitors: https://competitor-a.com" \
+  --allowedTools "WebSearch"
+```
+
+`WebSearch` is for the off-site, local, content and competitor departments; without
+it they report what they could not search. `/seo-audit` and `/aeo-plan` need no extra
+flags. A plain-language request (no slash command) has no pre-approvals of its own:
+add `--allowedTools "Bash(python3 *seo-scan.py *)" "Bash(python3 *seo-probe.py *)"`.
+
+### Verified end to end
+
+Every command was run unattended with the flags above, and `permission_denials` was
+read in **every** `result` event of the run (a long run prints several). Measured on
+Claude Code CLI 2.1.334 with Sonnet 5.5 at medium effort, December 2026 -- one run
+each, on small test projects:
+
+| Run | Outcome | Time | Cost | Refused calls |
+|---|---|---|---|---|
+| `/seo-fix --dry-run`, default permissions | score and plan, no file touched | 16 s | $0.21 | 0 |
+| `/seo-fix --yes` + facts + five approvals, static site | score 2.6 -> 9.5 | 63 s | $0.36 | 0 |
+| `/seo-fix --yes` + facts + one approval, Next.js 16 app | score 5.1 -> 9.3, build passes, no regressions | 89 s | $0.47 | 0 |
+| `/seo-fix <URL> --yes` (no code) | fix pack written, with the fetched evidence beside it | 46 s | $0.31 | 0 |
+| `/seo-audit` | measured scorecard, every planted defect found | 83 s | $0.25 | 0 |
+| `/aeo-plan` | `aeo-measurement-plan.md` | 61 s | $0.24 | 0 |
+| `/seo-pipeline` with a goal and a competitor | 11 departments, one merged `seo-audit-report.md` | 9 min 25 s | $2.98 | 0 |
+| `/seo-pipeline <URL> … only=tech,geo` | 4 departments, live-URL report | 4 min 35 s | $0.95 | 0 |
+| a plain-language question | measured score and the three worst problems | 24 s | $0.15 | 0 |
+
+What the table does not show: it is one run per row, not a benchmark, and cost grows
+with the size of the site. The two `/seo-fix` runs stopped short of 10 on purpose --
+what was left needed a file or a decision nobody had supplied (a missing image, a
+favicon, an unapproved `review` item), and the report lists each one. The live runs
+used a local test server, not a client's production site. Other models, Windows and
+the data connectors were not part of these runs.
+
 
 **What 10/10 means:** every applicable check passes on the rendered site. It is a
 measure of technical SEO/GEO readiness, not a ranking prediction -- content quality,
@@ -355,7 +393,7 @@ library only; it imports the probe's parsers so the two never disagree.
 seo-scan.py detect  .                                   # stack, build recipe, SEO surfaces, facts
 seo-scan.py score   . --html dist --save                # score a static build, keep a baseline
 seo-scan.py score   . --serve "npx next start -p 4319" --url http://localhost:4319 --compare
-seo-scan.py score   https://client.com                  # live site, no code
+seo-scan.py score   https://yourclient.com              # live site, no code
 seo-scan.py imgsize public/hero.png                     # intrinsic size for width/height fixes
 seo-scan.py len "Candidate title" "Candidate description"   # fits the 15-65 / 70-165 bands?
 ```
@@ -363,11 +401,12 @@ seo-scan.py len "Candidate title" "Candidate description"   # fits the 15-65 / 7
 Each check reports pass/warn/fail with evidence and **the file to fix** -- rendered
 pages are mapped back to their source route files for Next.js, Astro, SvelteKit, Nuxt
 and Gatsby. Beyond the basics it catches the failures that are invisible in source:
-head tags a framework streamed into `<body>`, a missing item that answers 200, a
-robots.txt group that silently drops the rules of `*`, hreflang without return links,
-sitemap entries that redirect or are not canonical, a page barred from snippets, and
--- on a live origin -- http/https and www/apex variants that do not converge and a
-CDN that refuses AI crawlers.
+head tags a framework streamed into `<body>` (re-fetched as Bingbot and four AI
+crawlers, so the evidence names exactly which ones are still served them there), a
+missing item that answers 200, a robots.txt group that silently drops the rules of
+`*`, hreflang without return links, sitemap entries that redirect or are not
+canonical, a page barred from snippets, and -- on a live origin -- http/https and
+www/apex variants that do not converge and a CDN that refuses AI crawlers.
 
 Every failure carries a fix class: `auto` (safe to fix), `input` (needs a business
 fact such as the production URL), or `review` (changes behaviour or what visitors
@@ -383,13 +422,13 @@ those bytes and reports measured values, so findings cite observations instead o
 impressions. Python standard library only -- no pip install, no API keys.
 
 ```bash
-seo-probe.py preflight https://client.com     # can we fetch at all? if not, exactly why
-seo-probe.py site      https://client.com -n 5 # full evidence pack in about 25 requests
-seo-probe.py page      https://client.com/pricing [--json] [--ua googlebot]
-seo-probe.py bots      https://client.com/     # the same URL as a browser and as six crawlers
-seo-probe.py robots    https://client.com      # per-crawler ALLOWED/BLOCKED + line numbers
-seo-probe.py redirects client.com              # http/https x www/apex matrix + soft-404
-seo-probe.py sitemap   https://client.com      # URL count, lastmod honesty, stray hosts, path groups
+seo-probe.py preflight https://yourclient.com     # can we fetch at all? if not, exactly why
+seo-probe.py site      https://yourclient.com -n 5 # full evidence pack in about 25 requests
+seo-probe.py page      https://yourclient.com/pricing [--json] [--ua googlebot]
+seo-probe.py bots      https://yourclient.com/     # the same URL as a browser and as six crawlers
+seo-probe.py robots    https://yourclient.com      # per-crawler ALLOWED/BLOCKED + line numbers
+seo-probe.py redirects yourclient.com              # http/https x www/apex matrix + soft-404
+seo-probe.py sitemap   https://yourclient.com      # URL count, lastmod honesty, stray hosts, path groups
 ```
 
 Per page it measures status and redirect chain, TTFB, title and description lengths,
@@ -410,6 +449,9 @@ by replacing `*`. `bots` fetches one URL as a browser, Googlebot, Bingbot, GPTBo
 OAI-SearchBot, ClaudeBot and PerplexityBot to expose edge refusals and
 user-agent-dependent HTML. It sends honest user-agent strings from an ordinary IP: it
 shows what a server does with the *claim*, not what a verified crawler receives.
+`--out DIR` keeps the bytes a finding rests on -- a page's raw HTML, the live
+`robots.txt`, the sitemap's URL list -- which is also how a URL-only fix pack gets its
+`evidence/` folder.
 
 Why this matters: `WebFetch` converts pages to markdown through a summarising model,
 which discards titles, meta tags, canonicals, JSON-LD, and status codes -- everything
@@ -466,12 +508,12 @@ reach the client's domain from wherever Claude Code is running.
 **Always preflight first.**
 
 ```bash
-python3 .claude/scripts/seo-probe.py preflight https://client.com
+python3 .claude/scripts/seo-probe.py preflight https://yourclient.com
 ```
 
 | Exit | Meaning | What to do |
 |---|---|---|
-| 0 | Fetching works | Run `/seo-audit https://client.com`, `/seo-pipeline https://client.com`, or `/seo-fix https://client.com` for a fix pack |
+| 0 | Fetching works | Run `/seo-audit https://yourclient.com`, `/seo-pipeline https://yourclient.com`, or `/seo-fix https://yourclient.com` for a fix pack |
 | 3 | **Blocked by network policy** | The sandbox refused the connection before it left the machine -- see below |
 | 4 | **The site refuses automated clients** | Bot protection, or it asks for credentials. Report it as a finding; AI crawlers are likely refused the same way. Never work around bot protection |
 | 5 | Unreachable or failing | DNS, TLS, timeout or a 5xx -- confirm the domain with the client |

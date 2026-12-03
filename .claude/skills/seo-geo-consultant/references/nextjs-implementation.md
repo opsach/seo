@@ -200,7 +200,8 @@ Alternatives, both verified:
 
 How to see it on any site: `seo-probe.py bots <url>` prints which crawlers receive
 head tags in `<body>`; `seo-scan.py` reports it as `meta-in-head`, re-fetching as
-GPTBot before it decides, so a site with the fix passes.
+Bingbot and four AI crawlers before it decides. A site with the fix passes; a list
+that covers only some crawlers is flagged with the names of the rest.
 
 [Confidence: Standards-based for where the tags land (measured; documented by
 Next.js) and for Google reading `rel=canonical` from the head only. Experimental for

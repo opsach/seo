@@ -1409,6 +1409,7 @@ class PageData:
         self.refresh = parser.meta("refresh") is not None
         self.linked_from = set()        # refs of the pages that link here
         self.crawler_misplaced = None   # head tags a crawler without JavaScript still gets in <body>
+        self.misplaced_for = []         # ...and which crawlers: [] when no crawler was asked
 
     @property
     def ref(self):
@@ -1454,6 +1455,10 @@ def _dominant_host(urls):
 ASSET_DIRS = ("_next", "assets", "_astro")
 LINK_IGNORE = ("/api/", "/cdn-cgi/", "/_next/", "/.netlify/", "/wp-json/", "/_vercel/")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg")
+# Crawlers that read the HTML as sent (probe UA preset, display name). Googlebot is
+# absent on purpose: it renders JavaScript, which moves streamed head tags into place.
+NOJS_CRAWLERS = (("bingbot", "Bingbot"), ("gptbot", "GPTBot"), ("oai-searchbot", "OAI-SearchBot"),
+                 ("claudebot", "ClaudeBot"), ("perplexity", "PerplexityBot"))
 
 
 def _home_og_image(r):
@@ -1654,11 +1659,22 @@ def url_evidence(target, n=15, timeout=20, seeds=(), sections=()):
     for pg in r.pages:
         pg.linked_from = inbound.get(norm_path(pg.path), set()) - {pg.ref}
 
-    # Head tags that arrive in <body>: ask again as a crawler that does not run JavaScript.
+    # Head tags that arrive in <body>: ask again as each crawler that does not run
+    # JavaScript. A server that answers one of them correctly (a hand-written
+    # htmlLimitedBots list, a CDN rule) says nothing about the others.
     for pg in [p for p in r.pages if p.status == 200 and p.parser.misplaced_head_tags()][:5]:
-        res = probe.fetch(pg.url, ua=probe.UA_PRESETS["gptbot"], timeout=timeout)
-        if res.status == 200 and not res.error:
-            pg.crawler_misplaced = parse_html_file(res.text).misplaced_head_tags()
+        answered, tags, who = 0, [], []
+        for name, label in NOJS_CRAWLERS:
+            res = probe.fetch(pg.url, ua=probe.UA_PRESETS[name], timeout=timeout)
+            if res.status != 200 or res.error:
+                continue        # refused at the edge: ai-crawlers reports that
+            answered += 1
+            late = parse_html_file(res.text).misplaced_head_tags()
+            if late:
+                who.append(label)
+                tags += [t for t in late if t not in tags]
+        if answered:
+            pg.crawler_misplaced, pg.misplaced_for = tags, who
 
     ll = probe.fetch(origin + "/llms.txt", timeout=timeout)
     r.llms = f"{origin}/llms.txt" if ll.ok and ll.status == 200 and b"<html" not in ll.body[:500].lower() else False
@@ -2139,7 +2155,9 @@ def eval_pages(pages, rendered, site_level=True):
     # head tags that only exist outside <head>
     late = [pg for pg in pages if pg.misplaced]
     F["meta-in-head"] = Finding(frac_status(len(late), len(pages)),
-                                [f"{pg.ref}: {', '.join(pg.misplaced)} outside <head>" for pg in late[:10]]
+                                [f"{pg.ref}: {', '.join(pg.misplaced)} outside <head>"
+                                 + (f" for {', '.join(pg.misplaced_for)}" if pg.misplaced_for else "")
+                                 for pg in late[:10]]
                                 or [f"all {len(pages)} page(s) carry their head tags in <head>"],
                                 [pg.ref for pg in late[:10]],
                                 "Delivered in the body, these tags are invisible to crawlers that do not run "

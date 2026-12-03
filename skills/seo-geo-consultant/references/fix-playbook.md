@@ -94,7 +94,7 @@ Dependencies decide the order; the fix plan is sorted to respect them.
 | Jekyll / Eleventy | build | `score . --html _site` |
 | SvelteKit / Remix / SSR | `npm run build` | `score . --serve "<start cmd>" --url http://localhost:4319` |
 | Static HTML | none | `score .` |
-| No code (live site) | none | `score https://client.com` |
+| No code (live site) | none | `score https://yourclient.com` |
 
 `--serve` starts the server, waits for it, scans and **always stops it** -- never leave
 a background server running between tool calls. Pick a free port; if the scanner
@@ -392,8 +392,9 @@ the template-level tag and keep the per-page one.
 
 `<title>`, the meta description, `rel=canonical` and the robots meta must be inside
 `<head>` in the HTML the server sends. The scanner fails pages where they exist only
-in `<body>`, after re-fetching as an AI crawler (GPTBot) so that a site which serves
-crawlers correctly passes. [Confidence: Standards-based for the position -- HTML
+in `<body>`, after re-fetching as each crawler that reads the HTML as sent (Bingbot,
+GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot): a site that serves all of them
+correctly passes, and the evidence names the ones it does not. [Confidence: Standards-based for the position -- HTML
 defines these as head content and Google reads `rel=canonical` from the head only.
 Experimental for how each AI crawler treats them in the body. See
 `geo-optimization.md` §8.]
@@ -775,6 +776,8 @@ seo-fix-pack/<domain>/
   llms.txt           only when the client asks for one (advisory -- see llms-txt above)
   schema/home.jsonld.html   <script type="application/ld+json"> ready to paste
   meta/pages.csv     url, current title, proposed title, current description, proposed description
+  evidence/          what the pack was built from, saved by the probe's --out:
+                     robots.txt, the pages' raw HTML, sitemap-urls.txt
 ```
 
 Every proposed value follows the rules above: derived from the page's own content,

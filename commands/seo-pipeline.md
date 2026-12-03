@@ -11,9 +11,12 @@ department the context its definition says it needs.
 
 Target and instructions: $ARGUMENTS
 
-- No target → the current working directory. A URL → the whole pipeline runs in
-  live-URL mode.
-- Extract the business goal and any competitor URLs if present.
+- **Target** — the first argument when it is a path or a URL; `.` or nothing means
+  the current working directory. A URL target runs the whole pipeline in live-URL
+  mode.
+- **Competitors** — the URLs introduced as competitors (`competitors: …`, "vs",
+  "compare with"). They are never the target, even when the target is a path.
+- **Goal** — the business goal, in the user's words.
 - `only=tech,onpage,schema,performance,geo,authority,local,content,competitors` →
   run just those departments (discovery and the roadmap always run). Use it to keep a
   small question small.

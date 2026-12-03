@@ -4,8 +4,10 @@
 test-scan.py starts it through `seo-scan.py --serve` to pin the URL-mode checks a
 directory of files cannot express:
 
-  /blog/hello      head tags in <body> for browsers, in <head> for GPTBot and Bingbot
-                   (a Next.js site with htmlLimitedBots set)         -> not a finding
+  /blog/hello      head tags in <body> for browsers, in <head> for Bingbot and every AI
+                   crawler (a Next.js site with htmlLimitedBots set) -> not a finding
+  /blog/partial    in <head> for Bingbot and GPTBot only (a hand-written list that
+                   forgot the other AI crawlers)                     -> meta-in-head
   /blog/streamed   head tags in <body> for every user agent          -> meta-in-head
   /blog/<other>    HTTP 200 + noindex for a post that does not exist -> not-found (warn)
   /old-page        301 to /new-page, and listed in the sitemap       -> sitemap-urls
@@ -19,7 +21,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 AI = re.compile(r"GPTBot|OAI-SearchBot|ClaudeBot|PerplexityBot", re.I)
-HTML_LIMITED = re.compile(r"bingbot|GPTBot", re.I)
+HTML_LIMITED = re.compile(r"bingbot|GPTBot|OAI-SearchBot|ClaudeBot|PerplexityBot", re.I)
+PARTIAL_LIST = re.compile(r"bingbot|GPTBot", re.I)
 SITE = "https://yourbrand.com"
 COMMON = ('<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
           '<link rel="icon" href="/favicon.ico"><meta property="og:type" content="website">'
@@ -66,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
                                        "tax estimate that updates with every payment.",
                                        "<h1>Bookkeeping software for freelancers</h1>" + TEXT +
                                        '<p><a href="/blog/hello">Hello</a> <a href="/blog/streamed">Streamed</a> '
+                                       '<a href="/blog/partial">Partial</a> '
                                        '<a href="/old-page">Old</a> <a href="/dead-link">Dead</a> '
                                        '<a href="/guarded">Guarded</a></p>', extra=HOME_LD))
         if path == "/blog/hello":
@@ -74,6 +78,13 @@ class Handler(BaseHTTPRequestHandler):
                                        "what most tax offices ask for.",
                                        "<h1>How invoices are numbered</h1>" + TEXT + '<a href="/">Home</a>',
                                        late=not HTML_LIMITED.search(ua), extra=POST_LD % "How invoices are numbered"))
+        if path == "/blog/partial":
+            return self.send(200, page(path, "How Expense Categories Map to Tax Lines in YourBrand",
+                                       "Each expense category in YourBrand maps to one line of the tax return, so the "
+                                       "year-end totals need no re-sorting.",
+                                       "<h1>How expense categories map to tax lines</h1>" + TEXT + '<a href="/">Home</a>',
+                                       late=not PARTIAL_LIST.search(ua),
+                                       extra=POST_LD % "How expense categories map to tax lines"))
         if path == "/blog/streamed":
             return self.send(200, page(path, "How Quarterly Tax Estimates Work in YourBrand",
                                        "A quarterly estimate is a payment toward the year's tax bill, sized from what the "

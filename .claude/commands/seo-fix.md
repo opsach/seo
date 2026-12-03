@@ -18,7 +18,7 @@ Target and options: $ARGUMENTS
   Skip `review` items and anything needing a missing fact; list them in the report.
   **If you cannot ask the user a question in this session, behave as `--yes`.**
 - `--only id,id` -> restrict the run to those check IDs.
-- `key=value` pairs (`site_url=https://client.com brand="Client Co" og_image=public/og.png
+- `key=value` pairs (`site_url=https://yourclient.com brand="YourBrand Ltd" og_image=public/og.png
   icon=public/favicon.ico`) -> facts supplied by the user. They count as confirmed,
   so `--yes` can use them; they win over anything `detect` found.
 - `approve=id,id` (e.g. `approve=next-image,robots-search-open`) -> those `review`
@@ -243,6 +243,11 @@ section:
    policy blocks the host: stop and relay the remedy the probe prints. Never produce
    a fix pack from remembered facts.
 2. `python3 <SCAN> score <url> -n 25 --save` for the scorecard and the page table.
+   When you need the bytes themselves -- the live robots.txt to merge into, a page's
+   text to write its title from, the sitemap's URL list -- the probe saves them:
+   `python3 <PROBE> robots <origin> --out seo-fix-pack/<domain>/evidence`, and the
+   same with `page <url>` or `sitemap <origin>`. Read the saved files. Not `curl`: it
+   is not pre-approved, so an unattended run refuses it.
 3. Write `seo-fix-pack/<domain>/` (README with platform-specific steps, robots.txt
    merged with the live one, homepage JSON-LD, `meta/pages.csv` with proposed titles
    and descriptions written from each page's content; an `llms.txt` only if the user

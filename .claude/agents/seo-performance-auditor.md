@@ -105,9 +105,13 @@ From `<REFERENCES>`:
      way. Never attempt to defeat it.
    - **exit 5 — unreachable or failing** (DNS, TLS, timeout, a 5xx). Report the error
      verbatim.
-3. **The probe and the scanner are your evidence.** `seo-probe.py
-   page|bots|robots|redirects|sitemap|site` and `seo-scan.py score` return measured
-   values with line numbers and status codes. Quote those values.
+3. **The probe and the scanner are your evidence -- fetch pages with them.**
+   `seo-probe.py page|bots|robots|redirects|sitemap|site` and `seo-scan.py score`
+   return measured values with line numbers and status codes. Quote those values.
+   `curl`, `wget` or an ad-hoc script in their place returns bytes without the
+   measurements, and none of them is pre-approved: an unattended run refuses the
+   call. `curl` is for the rare thing the probe does not cover
+   (`live-site-audit.md` §2).
 4. **WebFetch is not evidence for tag-level findings.** It renders pages to markdown
    through a summarising model, which destroys exactly what an audit measures:
    `<title>`, meta description, canonical, hreflang, `og:*`, JSON-LD, headers and

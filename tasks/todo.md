@@ -56,6 +56,125 @@
 ## Completed Tasks
 > Append completed tasks below with date. Do not delete.
 
+### [2026-12-03] Top-tier review: rate it, fix it, re-roster, run every command (Mode: Light)
+
+**Requested:** "Can you assess this projectt for the top tier seo? Rate it 1-10, do
+improvements and fixes to the best of your abilities. Check if all the agents and skill
+are perfect and necessary, see if you need to add more or reduce. Do optimisations to
+the best of your abilities"
+
+**Rating (a judgement, not a measurement):** about 6.5/10 at the start, about 8.5-9
+after this session. What still separates it from a 10 is under "Not verified" and
+"Noted for follow-up".
+
+**Gap found:**
+- **Knowledge had aged.** Platform facts from 2025-26 were out of date or carried no
+  source and date: retired Google rich results still presented as wins, crawler
+  tokens, the first-party AI reports in Search Console and Bing Webmaster Tools,
+  `llms.txt` scored as if it had a measured effect.
+- **A template shipped a defect.** The robots.txt template added named AI-crawler
+  groups without repeating the `*` rules; under RFC 9309 a named group replaces `*`,
+  so those crawlers were let into every disallowed path.
+- **Recipes were recalled, not built.** The Next.js patterns had not been built on
+  the current version. On Next.js 15.2+ metadata is streamed, so crawlers that do not
+  run JavaScript and are not on the framework's own list get title, canonical and
+  robots tags in `<body>`; no AI crawler is on that list by default.
+- **Engine bugs** in robots.txt grouping, robots meta merging, HTML counting and
+  fetch timing (list in the `def46d3` commit message).
+- **Two pillars were missing.** Off-site authority and local SEO had no department
+  and no reference.
+- **Departments overlapped.** Several audited the same checklist sections, so one
+  defect reached the roadmap two or three times.
+- **Unattended runs stalled.** Refused calls, a pipeline that produced no report, a
+  fix class that promised more than an unattended run could deliver.
+
+**Decision on the roster:** keep the original 10 departments, remove the overlap
+(every `audit-checklist.md` section now has exactly one owner), add two -- 12 agents.
+Commands stay at 4. Nothing was removed: each remaining agent owns work no other
+agent does, and each is usable on its own.
+
+**Built:**
+- **Engine** (`seo-probe.py` 2.0, `seo-scan.py` 2.0): RFC 9309 robots semantics; all
+  robots meta and `X-Robots-Tag` lines merged; head tags that exist only in `<body>`;
+  new `bots` command (one URL as eight user agents); eight new checks (`robots-groups`,
+  `sitemap-urls`, `host-canonical`, `meta-in-head`, `hreflang`, `links-internal`,
+  `snippet-eligible`, `scripts-blocking`); `og-image` verified to load; `llms-txt`
+  advisory (weight 0). 39 scored checks.
+- **Found by the runs, fixed in the engine:** `meta-in-head` rechecked only as GPTBot,
+  so a site fixed for one crawler passed. It now re-fetches as Bingbot, GPTBot,
+  OAI-SearchBot, ClaudeBot and PerplexityBot and names the ones still served tags in
+  `<body>`. The probe's `--out` also saves `robots.txt` and the sitemap's URL list,
+  so a fix pack is built from saved evidence instead of `curl`.
+- **Fixtures and tests:** `next-app-fixed` is a real Next.js 16.4.6 app that builds
+  and scores 10.0; `static-edge` pins one defect per new check; `ua-site` is a
+  user-agent-sensitive server (now with a page fixed for only some crawlers).
+  `test-scan.py` 76 -> 174 assertions; `verify.py` 128 -> 165 checks.
+- **Knowledge:** `geo-optimization`, `evidence-policy`, `nextjs-implementation`,
+  `fix-playbook`, `schema-templates` rewritten against sources read in December 2026
+  (dated source tables in each); NEW `authority-offsite.md` and `local-seo.md`;
+  16 references.
+- **Roster and commands:** NEW `seo-authority-auditor`, `seo-local-auditor`; exclusive
+  section ownership; evidence rules and the department report contract are generated
+  blocks (`scripts/shared/evidence.md`, `report.md`); SKILL.md 310 -> 243 lines and
+  stack-neutral; `/seo-pipeline` argument grammar (target / competitors / goal) and
+  foreground departments; `/aeo-plan` and `/seo-pipeline` pre-approve the one file
+  they write.
+- **Docs:** README, run-guide (rewritten), CLAUDE.md, AGENTS.md, manifests
+  (plugin 2.0.0) agree on 12 agents / 39 checks / 4 commands / 16 references;
+  placeholder domains and brands normalised; lessons: Active Rules 12-16 and six
+  dated entries.
+
+**What was verified (executed; CLI 2.1.334, Sonnet 5.5 at medium effort, one run each;
+"refused" = `permission_denials` summed over every `result` event):**
+
+| Run | Flags beyond the prompt | Outcome | Time | Cost | Refused |
+|---|---|---|---|---|---|
+| `/seo-fix --dry-run`, static, plugin route | none | 2.6, plan (8.3 after auto + input), no edits | 16 s | $0.21 | 0 |
+| `/seo-fix --yes` + facts + 5 approvals, static, file route | `--permission-mode acceptEdits` | 2.6 -> 9.5 | 63 s | $0.36 | 0 |
+| `/seo-fix --yes` + facts + 1 approval, Next.js 16.4.6, file route | acceptEdits + build/check commands + `"Bash(git rm *)"` | 5.1 -> 9.3, build passes | 89 s | $0.47 | 0 |
+| `/seo-fix <URL> --yes`, plugin route | acceptEdits | fix pack + `evidence/` | 46 s | $0.31 | 0 |
+| `/seo-audit`, plugin route | none | scorecard 7.7, planted defects found | 83 s | $0.25 | 0 |
+| `/aeo-plan .`, file route | none | plan written | 61 s | $0.24 | 0 |
+| `/seo-pipeline . -- goal; competitors`, plugin route | `--allowedTools "WebSearch"` | 11 agents, 74 KB report | 565 s | $2.98 | 0 |
+| `/seo-pipeline … only=schema,local` | `--allowedTools "WebSearch"` | 4 agents, 33 KB report | 281 s | $0.99 | 0 |
+| `/seo-pipeline <URL> -- goal; only=tech,geo` | `--allowedTools "WebSearch"` | 4 agents, 32 KB report | 275 s | $0.95 | 0 |
+| plain-language question, plugin route | the two scanner/probe patterns | measured score | 24 s | $0.15 | 0 |
+| `seo-fix-engineer` by name | acceptEdits + the two patterns | 2.6 -> 4.2 for two approved items | -- | $0.19 | 0 |
+
+- Each row is the last of its series. First wordings were refused calls: `/seo-fix`
+  static 4, Next.js 8 then 2, fix pack 2; `/aeo-plan` 1; `/seo-pipeline` 7, then 2
+  and 2; the skill route 2. What they were and what changed is in `tasks/lessons.md`
+  under [2026-12-03].
+- The pipeline without the foreground rule: 10 agents launched, 7 refusals, no report.
+- `allowed-tools` on SKILL.md made loading the skill itself need approval; reverted,
+  and `verify.py` now forbids it.
+- `claude plugin validate .` passes (one harmless warning: CLAUDE.md at the plugin
+  root). `test-scan.py` 174 passed; `verify.py` 165 checks, 0 failed, 0 warnings.
+- Closes the follow-up of [2026-09-27]: fix-pack mode has now had a headless run
+  against a reachable site.
+
+**Not verified:**
+- Primary Google, OpenAI, Perplexity, Bing and Cloudflare pages could not be fetched
+  from this sandbox; facts come from their search-indexed text and dated trade
+  coverage (Anthropic's page was fetched directly). The source tables say so.
+- Live runs used the local `ua-site` server and, earlier, one public site -- not a
+  client's production site behind a CDN.
+- Data connectors and client exports: the pull-on-consent path was not exercised.
+- Other models, Windows, and sites larger than a few dozen pages.
+- One run per row: these show that the commands complete, not how often.
+
+**Noted for follow-up:**
+- [ ] The GitHub-sourced plugin install serves `main`; plugin users get this after a
+  merge of `ccr-0deaf03a-t0idjs`.
+- [ ] Re-check every dated platform fact by June 2027 (evidence-policy: six months).
+- [ ] Real-build fixtures for Astro, Nuxt, SvelteKit and a WordPress theme; source
+  analysis for those stacks is still heuristic and rendered evidence is authoritative.
+- [ ] Social scraper user agents (facebookexternalhit, Twitterbot, LinkedInBot) are
+  not part of the per-crawler `meta-in-head` recheck.
+- [ ] The pipeline's orchestrator passes department reports to the director by
+  re-typing them; saving each report to the scratchpad would cut cost on big sites.
+- [ ] Run the pipeline once on a real client site with exports in `seo-data/`.
+
 ### [2026-09-27] /seo-fix: score, fix and prove it on a client codebase (Mode: Light)
 
 **Requested:** "optimise project, push to 10/10, fix all that I can run easily on the

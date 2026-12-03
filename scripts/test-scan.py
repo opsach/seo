@@ -187,7 +187,7 @@ def main():
     expect(res, "ua-site", {
         "sitemap-urls": "fail",      # /old-page is listed and redirects
         "links-internal": "warn",    # the homepage links to a 404
-        "meta-in-head": "warn",      # one page streams its head tags to every user agent
+        "meta-in-head": "fail",      # two of six pages leave head tags in <body> for some crawler
         "not-found": "warn",         # /blog/<missing> answers 200 + noindex
         "host-canonical": "na",      # a local server has no host variants
         "canonical": "pass", "robots-groups": "pass", "snippet-eligible": "pass",
@@ -195,8 +195,11 @@ def main():
     })
     ev = lambda cid: " ".join(res["checks"][cid]["evidence"])
     ok("/blog/streamed" in ev("meta-in-head") and "/blog/hello" not in ev("meta-in-head"),
-       "a page whose head tags reach GPTBot in <head> is not flagged; one that streams to everyone is",
+       "a page whose head tags reach every crawler in <head> is not flagged; one that streams to everyone is",
        ev("meta-in-head"))
+    partial = next((e for e in res["checks"]["meta-in-head"]["evidence"] if "/blog/partial" in e), "")
+    ok("for OAI-SearchBot, ClaudeBot, PerplexityBot" in partial and "GPTBot" not in partial,
+       "a page fixed for one AI crawler is still flagged for the others, by name", partial)
     ok("/old-page" in ev("sitemap-urls") and "redirects" in ev("sitemap-urls"), "a redirecting sitemap URL is named")
     ok("/dead-link" in ev("links-internal") and "404" in ev("links-internal"), "a broken link is named with its status")
     ok("200 + noindex" in ev("not-found"), "a section that answers 200 for a missing item is measured", ev("not-found"))
@@ -219,7 +222,7 @@ def main():
            "bot_matrix sees the user agents the edge refuses", str(refused))
         ok(any(f.startswith("REFUSED") for f in scan.probe.bot_findings(rows)), "the refusal is reported as an edge block")
         ok({r["ua"] for r in scan.edge_refusals(rows)} == refused, "the scanner reads the same rows as an AI-crawler refusal")
-        rows, _ = scan.probe.bot_matrix(f"http://127.0.0.1:{port}/blog/hello")
+        rows, _ = scan.probe.bot_matrix(f"http://127.0.0.1:{port}/blog/partial")
         late = {r["ua"] for r in rows if r["misplaced"]}
         ok("gptbot" not in late and "bingbot" not in late and "claudebot" in late and "browser" in late,
            "bot_matrix shows which crawlers get head tags in <body>", str(late))
@@ -232,6 +235,14 @@ def main():
            "`seo-probe.py page` reports head tags delivered in <body>")
         out = subprocess.run([sys.executable, PROBE, "preflight", f"http://127.0.0.1:{port}"], capture_output=True, text=True)
         ok(out.returncode == 0 and "Result: OK" in out.stdout, "preflight passes on a healthy origin")
+        with tempfile.TemporaryDirectory() as keep:     # --out: the bytes a fix pack is built from
+            for cmd, target in (("robots", ""), ("sitemap", ""), ("page", "/new-page")):
+                subprocess.run([sys.executable, PROBE, cmd, f"http://127.0.0.1:{port}{target}", "--out", keep],
+                               capture_output=True, text=True)
+            saved = sorted(os.listdir(keep))
+            urls = open(os.path.join(keep, "sitemap-urls.txt")).read() if "sitemap-urls.txt" in saved else ""
+            ok(saved == ["_new_page.html", "robots.txt", "sitemap-urls.txt"] and urls.count("\n") == 4,
+               "--out saves robots.txt, a page's HTML and the sitemap's URL list", str(saved))
     finally:
         server.terminate()
         server.wait(timeout=10)

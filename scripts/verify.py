@@ -106,6 +106,10 @@ check(fm is not None, "SKILL.md has frontmatter")
 if fm:
     check(fm.get("name") == SKILL, "SKILL.md name matches directory", fm.get("name", "?"))
     check(len(fm.get("description", "")) > 80, "SKILL.md has a substantial description")
+    # A skill that grants tools needs approval to load at all: a headless run is then
+    # refused the skill itself (measured, CLI 2.1.334). Grants live on the commands.
+    check("allowed-tools" not in fm, "SKILL.md grants no tools (Active Rule 16)",
+          fm.get("allowed-tools", ""))
 
 ref_dir = os.path.join(ROOT, "skills", SKILL, "references")
 actual_refs = sorted(f for f in os.listdir(ref_dir) if f.endswith(".md"))
@@ -185,6 +189,14 @@ for f in sorted(TOOL_CMDS):
     tools = cfm.get("allowed-tools", "")
     check("Bash(python3 *seo-scan.py *)" in tools and "Bash(python3 *seo-probe.py *)" in tools,
           f"commands/{f} pre-approves the scanner and probe", tools or "(no allowed-tools)")
+# A department launched in the background loses the command's pre-approvals: it is
+# refused the plugin's references and the director cannot write the report.
+check("run_in_background: false" in read("commands/seo-pipeline.md"),
+      "/seo-pipeline launches its departments in the foreground (Active Rule 16)")
+for f, out in (("seo-pipeline.md", "seo-audit-report.md"), ("aeo-plan.md", "aeo-measurement-plan.md")):
+    cfm = frontmatter(read(f"commands/{f}"), f"commands/{f}") or {}
+    check(f"Edit({out})" in cfm.get("allowed-tools", ""),
+          f"commands/{f} pre-approves the one file it writes", cfm.get("allowed-tools", ""))
 fixcmd = frontmatter(read("commands/seo-fix.md"), "commands/seo-fix.md") or {}
 check(not re.search(r"\b(Edit|Write)\b", fixcmd.get("allowed-tools", "")),
       "/seo-fix leaves edit approval to the user's permission mode",
