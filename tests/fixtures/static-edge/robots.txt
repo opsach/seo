@@ -1,0 +1,18 @@
+# As a condition of accessing this website, you agree to abide by the content signals below.
+User-agent: *
+Content-Signal: search=yes,ai-train=no
+Allow: /
+Disallow: /admin/
+Disallow: /cart/
+
+# A named group replaces the group above for that crawler -- it does not add to it.
+User-agent: Googlebot
+Allow: /
+
+User-agent: OAI-SearchBot
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin/
+Disallow: /cart/
+
+Sitemap: https://yourbrand.com/sitemap.xml

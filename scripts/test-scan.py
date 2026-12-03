@@ -22,9 +22,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN = os.path.join(ROOT, "scripts", "seo-scan.py")
+PROBE = os.path.join(ROOT, "scripts", "seo-probe.py")
 FIX = os.path.join(ROOT, "tests", "fixtures")
 
 failures: list[str] = []
@@ -83,10 +85,41 @@ def main():
         "schema-valid": "fail", "schema-org": "fail", "title": "fail", "title-unique": "fail",
         "h1": "fail", "img-alt": "fail", "html-lang": "fail", "viewport": "fail",
         "canonical": "fail", "font-display": "warn", "server-rendered": "pass",
+        "links-internal": "fail", "snippet-eligible": "fail", "scripts-blocking": "warn",
+        "robots-groups": "pass", "meta-in-head": "pass", "sitemap-urls": "na", "hreflang": "na",
+        "host-canonical": "na",
     })
     ok(res["score"] <= 3.0, "static-broken scores <= 3", str(res["score"]))
     ok(res["checks"]["robots-search-open"]["class"] == "review",
        "blocking search engines is a review item, never an auto fix")
+    ok(any("prices.html" in e for e in res["checks"]["links-internal"]["evidence"]),
+       "the broken link is named with the page that carries it")
+    ok(res["checks"]["llms-txt"]["status"] == "fail" and res["checks"]["llms-txt"]["weight"] == 0,
+       "a missing llms.txt is reported but advisory (weight 0)")
+
+    print("\nstatic-edge -- one defect per new check, in otherwise clean pages")
+    res = score(os.path.join(FIX, "static-edge"))
+    expect(res, "static-edge", {
+        "robots-syntax": "pass",        # a Cloudflare Content-Signal line is not a syntax error
+        "robots-groups": "fail",        # `User-agent: Googlebot / Allow: /` drops the * Disallow rules
+        "meta-in-head": "warn",         # title/canonical delivered in <body> on one page
+        "snippet-eligible": "warn",     # noarchive limits Copilot
+        "sitemap-urls": "fail",         # a noindex page and a missing page are listed
+        "links-internal": "warn",       # an orphan page
+        "hreflang": "fail",             # invalid code + a version that does not link back
+        "canonical": "fail",            # two conflicting canonicals on one page
+        "title": "fail",                # two different <title> tags on one page
+        "noindex-sitewide": "pass", "schema-article": "pass", "h1": "pass", "scripts-blocking": "pass",
+    })
+    ev = lambda cid: " ".join(res["checks"][cid]["evidence"])
+    ok("Googlebot" in ev("robots-groups") and "/admin/" in ev("robots-groups") and "OAI-SearchBot" not in ev("robots-groups"),
+       "robots-groups names the crawler that lost the rules, not the group that repeats them", ev("robots-groups"))
+    ok("old/" in ev("sitemap-urls") and "gone/" in ev("sitemap-urls"), "sitemap-urls names both bad entries", ev("sitemap-urls"))
+    ok("en_GB" in ev("hreflang") and "does not link back" in ev("hreflang"), "hreflang reports the code and the missing return link")
+    ok(res["checks"]["robots-groups"]["class"] == "review" and res["checks"]["snippet-eligible"]["class"] == "review",
+       "robots rules and snippet controls are review items")
+    ok(not any(pg["ref"].startswith("old/") and not pg["noindex"] for pg in res["pages"]),
+       '<meta name="robots" content="none"> is read as noindex')
 
     print("\nnext-app-broken -- source analysis")
     res = score(os.path.join(FIX, "next-app-broken"))
@@ -94,8 +127,12 @@ def main():
         "base-url": "fail", "canonical": "fail", "title": "fail", "title-unique": "fail",
         "description": "fail", "html-lang": "fail", "schema-escape": "fail", "schema-org": "warn",
         "sitemap-lastmod": "warn", "img-alt": "fail", "next-image": "warn", "og-tags": "fail",
-        "server-rendered": "pass", "not-found": "pass",
+        "server-rendered": "pass",
+        "meta-in-head": "warn",   # generateMetadata on a dynamic route, no htmlLimitedBots
+        "not-found": "warn",      # notFound() behind a loading.tsx answers HTTP 200
     })
+    ok("loading.tsx" in " ".join(res["checks"]["not-found"]["evidence"]),
+       "the streamed soft-404 names the loading file that causes it")
     ok("ROOT layout" in " ".join(res["checks"]["canonical"]["evidence"]),
        "root-layout canonical '/' is reported as inherited by every route")
     ok(any("app/about/page.tsx" in w for w in res["checks"]["title-unique"]["where"]),
@@ -109,7 +146,13 @@ def main():
         "og-image": "pass", "twitter-card": "pass", "favicon": "pass", "schema-org": "pass",
         "schema-escape": "pass", "robots-present": "pass", "robots-sitemap": "pass",
         "sitemap-present": "pass", "llms-txt": "pass", "img-alt": "pass", "next-image": "pass",
+        "meta-in-head": "pass",   # htmlLimitedBots is set in next.config.ts
+        "not-found": "pass",      # existence is checked before any Suspense boundary
     })
+    ok(not [k for k, v in res["checks"].items() if v["status"] in ("fail", "warn")],
+       "next-app-fixed has no fail/warn from source: generateMetadata({ params }) bodies are read")
+    ok(res["facts"].get("brand", {}).get("value") == "YourBrand",
+       "the brand is read from lib/site.ts, never from a `${BRAND}` template", str(res["facts"].get("brand")))
     ok(res["score"] == 10.0, "next-app-fixed scores 10.0 on its scored checks", str(res["score"]))
 
     print("\nvite-spa -- client-rendered shell")
@@ -131,6 +174,60 @@ def main():
     with socket.socket() as s:
         ok(s.connect_ex(("127.0.0.1", port)) != 0, "--serve stopped the server after the scan")
 
+    print("\nua-site -- what only a running server can show")
+    port = free_port()
+    res = score(os.path.join(FIX, "ua-site"), "--serve", f'"{sys.executable}" server.py {port}',
+                "--url", f"http://127.0.0.1:{port}")
+    expect(res, "ua-site", {
+        "sitemap-urls": "fail",      # /old-page is listed and redirects
+        "links-internal": "warn",    # the homepage links to a 404
+        "meta-in-head": "warn",      # one page streams its head tags to every user agent
+        "not-found": "warn",         # /blog/<missing> answers 200 + noindex
+        "host-canonical": "na",      # a local server has no host variants
+        "canonical": "pass", "robots-groups": "pass", "snippet-eligible": "pass",
+    })
+    ev = lambda cid: " ".join(res["checks"][cid]["evidence"])
+    ok("/blog/streamed" in ev("meta-in-head") and "/blog/hello" not in ev("meta-in-head"),
+       "a page whose head tags reach GPTBot in <head> is not flagged; one that streams to everyone is",
+       ev("meta-in-head"))
+    ok("/old-page" in ev("sitemap-urls") and "redirects" in ev("sitemap-urls"), "a redirecting sitemap URL is named")
+    ok("/dead-link" in ev("links-internal") and "404" in ev("links-internal"), "a broken link is named with its status")
+    ok("200 + noindex" in ev("not-found"), "a section that answers 200 for a missing item is measured", ev("not-found"))
+    with socket.socket() as s:
+        ok(s.connect_ex(("127.0.0.1", port)) != 0, "--serve stopped the ua-site server")
+
+    print("\nprobe: the same URL as eight crawlers")
+    port = free_port()
+    server = subprocess.Popen([sys.executable, os.path.join(FIX, "ua-site", "server.py"), str(port)])
+    try:
+        for _ in range(50):
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        rows, blocked = scan.probe.bot_matrix(f"http://127.0.0.1:{port}/guarded")
+        refused = {r["ua"] for r in rows if r["status"] == 403}
+        ok(blocked is None and refused == {"gptbot", "oai-searchbot", "claudebot", "perplexity"},
+           "bot_matrix sees the user agents the edge refuses", str(refused))
+        ok(any(f.startswith("REFUSED") for f in scan.probe.bot_findings(rows)), "the refusal is reported as an edge block")
+        ok({r["ua"] for r in scan.edge_refusals(rows)} == refused, "the scanner reads the same rows as an AI-crawler refusal")
+        rows, _ = scan.probe.bot_matrix(f"http://127.0.0.1:{port}/blog/hello")
+        late = {r["ua"] for r in rows if r["misplaced"]}
+        ok("gptbot" not in late and "bingbot" not in late and "claudebot" in late and "browser" in late,
+           "bot_matrix shows which crawlers get head tags in <body>", str(late))
+        out = subprocess.run([sys.executable, PROBE, "bots", f"http://127.0.0.1:{port}/guarded"],
+                             capture_output=True, text=True)
+        ok(out.returncode == 0 and "REFUSED at the edge" in out.stdout, "`seo-probe.py bots` prints the verdict")
+        out = subprocess.run([sys.executable, PROBE, "page", f"http://127.0.0.1:{port}/blog/streamed"],
+                             capture_output=True, text=True)
+        ok("Head tags outside <head> | title, meta description, canonical | ISSUE" in out.stdout,
+           "`seo-probe.py page` reports head tags delivered in <body>")
+        out = subprocess.run([sys.executable, PROBE, "preflight", f"http://127.0.0.1:{port}"], capture_output=True, text=True)
+        ok(out.returncode == 0 and "Result: OK" in out.stdout, "preflight passes on a healthy origin")
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
     print("\nsave / compare")
     with tempfile.TemporaryDirectory() as tmp:
         base = os.path.join(tmp, "base.json")
@@ -140,7 +237,112 @@ def main():
                              capture_output=True, text=True, check=True).stdout
         ok("## Change since" in out and "-> 10.0 / 10" in out, "--compare reports the score change")
 
-    print("\nunits")
+    print("\nunits: robots.txt (RFC 9309)")
+    P = scan.probe
+    g, _, pr = P.parse_robots("User-agent: *\nAllow: /\n\nUser-agent: GPTBot\nAllow: /\n\n"
+                              "User-agent: *\nDisallow: /admin/\nDisallow: /api/\n")
+    ok(P.robots_verdict(g, "Bingbot", "/admin/x")[0] == "blocked", "groups for the same user agent are merged")
+    ok(P.robots_verdict(g, "GPTBot", "/admin/x")[0] == "allowed", "a named group replaces the * group")
+    ok(P.shadowed_rules(g) == [("GPTBot", ["/admin/", "/api/"])], "the rules a named group drops are listed", str(P.shadowed_rules(g)))
+    g, _, pr = P.parse_robots("User-Agent: *\nContent-Signal: search=yes,ai-train=no\nAllow: /\nCrawl-delay: 5\nClean-param: ref /x\n")
+    ok(not pr and g.signals == [("content-signal", "search=yes,ai-train=no", 2)],
+       "Content-Signal, Crawl-delay and Clean-param are extensions, not syntax errors", str(pr))
+    g, _, pr = P.parse_robots("User-agent: a\nCrawl-delay: 5\nUser-agent: b\nDisallow: /x\n")
+    ok(P.robots_verdict(g, "a", "/x")[0] == "blocked", "only a rule ends a run of User-agent lines")
+    g, _, pr = P.parse_robots("User-agent: *\nNoindex: /old/\nDissallow: /x\n")
+    ok(len(pr) == 2 and "Noindex" in pr[0][1], "robots.txt Noindex and a misspelt field are both reported", str(pr))
+    g, _, _ = P.parse_robots("User-agent: Google\nDisallow: /\n")
+    ok(P.robots_verdict(g, "Googlebot")[0] == "allowed", "a product token matches exactly, not by prefix")
+    g, _, _ = P.parse_robots("User-agent: *\nDisallow: /a\nAllow: /a/b\nDisallow: /*.pdf$\n")
+    ok(P.robots_verdict(g, "x", "/a/b/c")[0] == "allowed" and P.robots_verdict(g, "x", "/a/z")[0] == "blocked"
+       and P.robots_verdict(g, "x", "/f.pdf")[0] == "blocked" and P.robots_verdict(g, "x", "/f.pdfx")[0] == "allowed",
+       "longest match wins; * and $ are honoured")
+    g, _, _ = P.parse_robots("User-agent: *\nDisallow: /admin/\n\nUser-agent: GPTBot\nDisallow: /\n")
+    ok(P.shadowed_rules(g) == [], "a crawler that is blocked outright exposes nothing")
+
+    print("\nunits: HTML parsing")
+    x = P.parse_html("<!doctype html><title>Hi there page</title><h1>Head</h1><p>" + "word " * 30 + "</p>")
+    ok(x.body_words == 31 and x.title == "Hi there page" and not x.misplaced_head_tags(),
+       "a document without <body> tags still has its words counted", str(x.body_words))
+    x = P.parse_html("<html><head><title>A</title></head><body><svg><title>icon</title></svg>"
+                     "<noscript><img src=px.gif></noscript><p>hello world</p></body></html>")
+    ok(len(x.titles) == 1 and x.images == [] and x.body_words == 2, "an <svg><title> and a <noscript> pixel are not the page")
+    x = P.parse_html("<html><head></head><body><div id=root><template shadowrootmode=open><p>shadow text here</p>"
+                     "</template></div><template><p>inert words</p></template></body></html>")
+    ok(x.body_words == 3, "declarative shadow DOM is content; an inert <template> is not", str(x.body_words))
+    x = P.parse_html("<html><head><title>T</title></head><body><div id='root'></div></body></html>")
+    ok(P._render_check(x)[0].startswith("CLIENT-RENDERED"), "an empty mount point is client rendering")
+    x = P.parse_html("<html><head><title>T</title></head><body><div id='main'><h1>Contact us</h1>"
+                     "<p>Call the office on weekdays.</p></div></body></html>")
+    ok(not P._render_check(x)[0].startswith("CLIENT-RENDERED"),
+       "a short server-rendered page inside <div id=main> is not client rendering", P._render_check(x)[0])
+    x = P.parse_html('<html><head><title>A</title></head><meta name="robots" content="noindex"><body><p>x</p></body></html>')
+    ok(x.misplaced_head_tags() == [], "a head tag between </head> and <body> still belongs to the head")
+    x = P.parse_html('<html><head><title>A</title><title>B</title><link rel=canonical href="https://a.com/1">'
+                     '<link rel=canonical href="https://a.com/2"></head><body><p>x</p></body></html>')
+    ok(len(x.duplicate_head_tags()) == 2, "conflicting titles and canonicals are reported", str(x.duplicate_head_tags()))
+
+    print("\nunits: robots meta and X-Robots-Tag")
+    flags = lambda html, hdr=None: P.robots_flags(P.parse_html(html), hdr or {})
+    ok(flags('<head><meta name="robots" content="none"></head>')["noindex"], "`none` means noindex")
+    ok(flags('<head><meta name="googlebot" content="noindex"></head>')["noindex"], "a googlebot meta counts")
+    ok(flags('<head><meta name="robots" content="index, follow"><meta name="robots" content="noindex"></head>')["noindex"],
+       "of two robots metas the most restrictive wins (Next.js streamed 404)")
+    f = flags('<head><meta name="bingbot" content="noindex"></head>')
+    ok(not f["noindex"] and f["noindex_bing_only"], "a Bing-only noindex is kept apart from Google's")
+    ok(flags("<p>x</p>", {"x-robots-tag": "googlebot: noindex, nofollow"})["noindex"]
+       and not flags("<p>x</p>", {"x-robots-tag": "otherbot: noindex"})["noindex"], "X-Robots-Tag scopes are respected")
+    f = flags('<head><meta name="robots" content="max-snippet:0"></head>')
+    ok(f["nosnippet"] and P.snippet_verdict(f)[0] == "BLOCKED", "max-snippet:0 blocks snippets and AI answers")
+    ok(P.snippet_verdict(flags('<head><meta name="robots" content="max-snippet:-1"></head>'))[0] == "OK",
+       "max-snippet:-1 is no restriction")
+    import gzip
+    ok(P._decode_body(gzip.compress(b"<html>hi</html>")[:-6], "gzip")[0].startswith(b"<html>"), "a truncated gzip body still decodes")
+    ok(P._decode_body(b"xxxx", "br") == (b"", P._decode_body(b"xxxx", "br")[1]) and P._decode_body(b"xxxx", "br")[1],
+       "a body that cannot be decoded is an error, never page content")
+
+    print("\nunits: findings from measured rows")
+    def rows(*specs):
+        return [(v, st, hops, final, err, kind) for v, st, hops, final, err, kind in specs]
+    one = "https://www.a.com/"
+    ok(scan.host_canonical_finding(rows(("http://a.com/", 200, 1, one, None, None), ("http://www.a.com/", 200, 1, one, None, None),
+                                        ("https://a.com/", 200, 1, one, None, None), ("https://www.a.com/", 200, 0, one, None, None)),
+                                   "rendered").status == "pass", "four variants, one https origin, one hop: pass")
+    ok(scan.host_canonical_finding(rows(("http://a.com/", 200, 0, "http://a.com/", None, None), ("https://a.com/", 200, 0, "https://a.com/", None, None),
+                                        ("http://www.a.com/", 200, 1, one, None, None), ("https://www.a.com/", 200, 0, one, None, None)),
+                                   "rendered").status == "fail", "http served without a redirect, split origins: fail")
+    ok(scan.host_canonical_finding(rows(("http://a.com/", 200, 2, one, None, None), ("https://a.com/", 200, 1, one, None, None),
+                                        ("http://www.a.com/", 200, 1, one, None, None), ("https://www.a.com/", 200, 0, one, None, None)),
+                                   "rendered").status == "pass", "http -> https -> final host is two hops: still a pass")
+    ok(scan.host_canonical_finding(rows(("http://a.com/", 200, 3, one, None, None), ("https://a.com/", 200, 1, one, None, None),
+                                        ("http://www.a.com/", 200, 1, one, None, None), ("https://www.a.com/", 200, 0, one, None, None)),
+                                   "rendered").status == "warn", "three hops is a redirect chain: warn")
+    ok(scan.host_canonical_finding(rows(("http://a.com/", None, 0, "", "egress proxy refused", "policy"), ("https://a.com/", 200, 0, one, None, None)),
+                                   "rendered").status == "unknown", "a variant blocked by this environment is unknown, never a finding")
+    ok(scan.host_canonical_finding(None, "rendered").status == "na", "no host variants on a local server")
+    home = scan.PageData("/", "/", 200, P.parse_html(
+        '<html lang="en"><head><title>A perfectly ordinary title</title></head><body><h1>x</h1></body></html>'), {})
+    def nf(top, sections):
+        r = scan.Rendered("url:http://127.0.0.1:1")
+        r.pages, r.not_found, r.section_404, r.robots, r.sitemap, r.llms = [home], (top, "probe"), sections, False, False, False
+        return scan.eval_pages(r.pages, r)["not-found"].status
+    ok(nf(404, [("/blog/x", 404, False)]) == "pass" and nf(404, [("/blog/x", 200, True)]) == "warn"
+       and nf(404, [("/blog/x", 200, False)]) == "fail" and nf(200, []) == "fail",
+       "not-found: 404 everywhere passes, 200+noindex warns, a bare 200 fails")
+    r = scan.Rendered("url:https://a.com"); r.pages, r.robots, r.sitemap, r.llms, r.not_found = [home], ("User-agent: *\nAllow: /\n", "robots.txt"), False, False, (404, "")
+    r.bots = [{"ua": "browser", "status": 200, "kind": None}, {"ua": "oai-searchbot", "status": 403, "kind": None}]
+    F = scan.eval_pages(r.pages, r)
+    ok(F["ai-crawlers"].status == "warn" and "oai-searchbot" in F["ai-crawlers"].evidence[0],
+       "robots.txt allows the crawler but the edge refuses it: ai-crawlers warns")
+    r = scan.Rendered("url:https://a.com"); r.live = True
+    r.pages = [home]; r.sitemap = ([("https://a.com/", None), ("https://other.example.org/", None)], "sitemap.xml")
+    f = scan.sitemap_urls_finding(r, "rendered")
+    ok(f.status == "fail" and "another host" in f.evidence[0] and len(f.evidence) == 1,
+       "a sitemap entry on another host is reported as such, never matched to this site by its path", str(f.evidence))
+    overall, _ = scan.score_of({"title": scan.Finding("pass"), "llms-txt": scan.Finding("fail")})
+    ok(overall == 10.0, "an advisory check never lowers the score", str(overall))
+
+    print("\nunits: scanner helpers")
     groups, _, _ = scan.probe.parse_robots(
         "User-agent: *\nDisallow: /\n\nUser-agent: OAI-SearchBot\nUser-agent: PerplexityBot\nAllow: /\n")
     ok(scan.probe.robots_verdict(groups, "PerplexityBot")[0] == "allowed"
